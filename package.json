@@ -1,0 +1,11 @@
+{
+  "name": "black-sheep",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A word game about thinking what nobody else is thinking.",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test tests/*.test.js"
+  }
+}

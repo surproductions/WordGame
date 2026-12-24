@@ -1,0 +1,407 @@
+import * as E from './engine.js';
+import { store, save, finish, remember, find, streak } from './store.js';
+import { heroMeadow, flock, gather, sheep } from './meadow.js';
+import { play } from './sound.js';
+
+const $ = (s, root = document) => root.querySelector(s);
+const app = $('#app');
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const say = (t) => { $('#live').textContent = t; };
+const touch = matchMedia('(pointer:coarse)').matches;
+
+const MODES = {
+  rarest: { name: 'Rarest', tag: 'The fewer people who would say it, the more it scores.', f: '#a994dc', a: '80deg', pic: ['', '', 'black big'],
+    how: 'Seven prompts. Give an answer that fits but that hardly anyone would think of. A one-of-a-kind answer is worth 100, the obvious one is worth nothing.', series: true },
+  common: { name: 'Most common', tag: 'Read the room. Say what everybody else would say.', f: '#f0cd4e', a: '100deg', pic: ['', '', '', '', ''],
+    how: 'Seven prompts, turned upside down. The single most popular answer is worth 100, and clever ones are worth next to nothing.', series: true },
+  bullseye: { name: 'Bullseye', tag: 'Not too common, not too rare. Land on the target.', f: '#f2935c', a: '60deg', pic: ['', 'black', ''],
+    how: 'Each prompt comes with a target on the rarity scale, from 0 for the obvious to 100 for the unheard of. You lose three points for every step you miss it by.', series: true },
+  roundup: { name: 'Top ten', tag: 'One prompt, ten most popular answers, 75 seconds.', f: '#8fd06a', a: '120deg', pic: ['', '', '', ''],
+    how: 'Fill the board with the ten most popular answers to a single prompt before time runs out. Guesses that miss cost nothing.' },
+  chain: { name: 'Word chain', tag: 'Start with the last letter. Rare words buy you time.', f: '#d9a26c', a: '90deg', pic: ['', 'black', '', 'black'],
+    how: 'Each word must begin with the last letter of the one before. You start with 20 seconds. Every word adds two to seven more, and rarer words add the most. No repeats, three letters or longer.' },
+  rarer: { name: 'Which is rarer?', tag: 'Two answers. Pick the one fewer people would say.', f: '#7cc7d6', a: '75deg', pic: ['', 'black big'],
+    how: 'Two answers to the same prompt. Tap the one you think fewer people would say. Three mistakes and it is over, and the pairs get closer as you go.' },
+  party: { name: 'Pass the phone', tag: 'Two to six players on one screen. Match and you both get zero.', f: '#ef9db4', a: '105deg', pic: ['', 'black', '', 'black'],
+    how: 'Everyone answers the same five prompts in secret, passing the device around. Rarer answers score more, but if two of you say the same thing, neither scores.' },
+};
+
+/* ---------- data ---------- */
+
+let lib, loadError;
+const loading = (async () => {
+  const get = async (path) => { const r = await fetch(path); if (!r.ok) throw new Error(path + ' ' + r.status); return r; };
+  const cats = get('data/categories.json').then((r) => r.json());
+  const res = await get('data/words.txt'), reader = res.body.getReader(), decoder = new TextDecoder();
+  let text = '';
+  for (let got = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    got += value.length; text += decoder.decode(value, { stream: true });
+    const w = $('#bytes'); if (w) w.textContent = `${(got / 1e6).toFixed(1)} MB of about 2.8 MB`;
+  }
+  lib = E.buildTopics(await cats, new E.Words(text));
+})().catch((e) => { loadError = e; });
+
+async function ready() {
+  if (!lib && !loadError) app.innerHTML = '<p class="wait">Rounding up the dictionary…<br><span id="bytes"></span></p>';
+  await loading;
+  if (loadError) app.innerHTML = '<p class="wait">The word lists didn’t load. Check your connection, then reload the page.</p>';
+  return !!lib;
+}
+
+/* ---------- screens and clock ---------- */
+
+let cleanup = [];          // timers and listeners belonging to the screen on show
+let visit = 0;
+function screen(html) {
+  cleanup.forEach((f) => f()); cleanup = [];
+  app.innerHTML = html;
+  scrollTo(0, 0);
+}
+function listen(target, type, fn) { target.addEventListener(type, fn); cleanup.push(() => target.removeEventListener(type, fn)); }
+
+/** A countdown you can add time to. seconds = 0 means no limit. */
+function startClock(seconds, onEnd) {
+  const bar = $('.clock'), fill = $('i', bar), out = $('#left');
+  if (!seconds) { bar.style.visibility = 'hidden'; out.textContent = ''; return { stop() {}, add() {} }; }
+  let end = performance.now() + seconds * 1000, full = seconds, id;
+  const stop = () => clearInterval(id);
+  const tick = () => {
+    const left = Math.max(0, (end - performance.now()) / 1000);
+    fill.style.transform = `scaleX(${Math.min(1, left / full)})`;
+    bar.classList.toggle('low', left < 6);
+    out.textContent = Math.ceil(left) + 's';
+    if (!left) { stop(); onEnd(); }
+  };
+  id = setInterval(tick, 100); tick(); cleanup.push(stop);
+  return { stop, add(s, cap) { end = Math.min(end + s * 1000, performance.now() + cap * 1000); full = Math.max(full, (end - performance.now()) / 1000); tick(); } };
+}
+const topBar = (left, right) => `<div class="top"><span>${left}</span><div class="clock"><i></i></div><span class="nums"><span id="left"></span><output id="score">${right}</output></span></div>`;
+const answerBox = (button = 'Answer') => `<form class="answer" id="f"><label class="sr" for="a">Your answer</label><input id="a" maxlength="50" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><button class="go">${button}</button></form><p class="msg" id="msg" role="status"></p>`;
+function refuse(text) {
+  $('#msg').textContent = text; play('wrong');
+  const f = $('#f'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); $('#a').select();
+}
+
+/* ---------- home ---------- */
+
+function home() {
+  const day = E.dayNumber(), today = store.days[day], run = streak(day);
+  const button = today?.done ? 'See today’s result' : today ? 'Finish today’s seven' : 'Play today’s seven';
+  const note = today?.done ? `You scored ${total(today.results)} of 700. New prompts at midnight.` : 'Seven prompts, the same for everyone.';
+  screen(`<section class="hero"><div class="sun"></div><div class="cloud" style="left:8%;top:70px"></div><div class="cloud" style="left:70%;top:150px"></div>
+    <h1>Black Sheep</h1><p>Say what the rest of the flock won’t.</p>
+    <div class="row"><a class="go" href="#daily" style="display:inline-flex;align-items:center;text-decoration:none">${button}</a><button class="quiet" id="past" type="button">Past days</button></div>
+    <p class="note">${note}${run ? ` ${run}-day streak.` : ''}</p>${heroMeadow()}</section>
+    <section class="fields" aria-label="Game modes">${Object.entries(MODES).map(([id, m]) => `<a class="field" href="#${id}" style="--f:${m.f};--a:${m.a}"><h2>${m.name}</h2><p>${m.tag}</p><small>${store.best[id] ? 'Best ' + store.best[id] : ''}</small><span class="pic">${m.pic.map((c) => sheep(c)).join('')}</span></a>`).join('')}</section>
+    <footer><p>Popularity is an estimate, from hand-ranked lists and how often words turn up in written English. It isn’t a count of other players’ answers.</p></footer>`);
+  $('#past').onclick = pastDays;
+}
+
+function pastDays() {
+  const day = E.dayNumber(), rows = [];
+  for (let d = day; d > Math.max(0, day - 30); d--) {
+    const s = store.days[d];
+    rows.push(`<button class="quiet" type="button" data-d="${d}">${E.dayDate(d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}${s?.done ? `, ${total(s.results)}` : s ? ', started' : ''}</button>`);
+  }
+  dialog('Past days', `<p>Catch up on any of the last 30. Only today’s counts towards your streak.</p><div class="chips">${rows.join('')}</div>`);
+  $('#d-body').onclick = (e) => { const b = e.target.closest('[data-d]'); if (b) { $('#dialog').close(); daily(+b.dataset.d); } };
+}
+
+/* ---------- intro ---------- */
+
+function intro(id) {
+  const m = MODES[id];
+  const groups = ['Everything', 'Animals', 'Food and drink', 'Places', 'Pop culture', 'Everyday', ...(id === 'roundup' ? [] : ['Words'])];
+  const chosen = groups.includes(store.group) ? store.group : 'Everything';
+  const packs = id === 'chain' ? '' : `<fieldset><legend>Pick a pack</legend><div class="chips">${groups.map((g, i) => `<label><input type="radio" name="g" id="g${i}" value="${g}" ${g === chosen ? 'checked' : ''}><span>${g}</span></label>`).join('')}</div></fieldset>`;
+  screen(`<section class="sheet"><div class="inner"><h1>${m.name}</h1><p class="lead-in">${m.how}</p>${packs}
+    ${id === 'party' ? `<fieldset class="names"><legend>Who’s playing?</legend><div class="names" id="names"></div><div class="row"><button class="quiet" type="button" id="more">Add a player</button><button class="quiet" type="button" id="less">Remove one</button></div></fieldset>` : ''}
+    <button class="go" id="start" type="button">Start</button></div>${flock()}</section>`);
+  if (id === 'party') {
+    const draw = () => {
+      $('#names').innerHTML = store.names.map((n, i) => `<label><span class="sr">Player ${i + 1}</span><input id="p${i}" maxlength="16" placeholder="Player ${i + 1}" value="${esc(n)}"></label>`).join('');
+      $('#more').disabled = store.names.length >= 6; $('#less').disabled = store.names.length <= 2;
+    };
+    $('#names').oninput = (e) => { store.names[+e.target.id.slice(1)] = e.target.value; save(); };
+    $('#more').onclick = () => { if (store.names.length < 6) store.names.push(''); save(); draw(); };
+    $('#less').onclick = () => { if (store.names.length > 2) store.names.pop(); save(); draw(); };
+    draw();
+  }
+  $('#start').onclick = async () => {
+    store.group = $('input[name=g]:checked')?.value ?? store.group; save();
+    const v = visit;
+    if (await ready() && v === visit) start(id);
+  };
+  if (!touch) $('#start').focus({ preventScroll: true });
+}
+
+function deal(n, options) {
+  const p = lib.pick(n, { group: store.group, recent: store.recent, ...options });
+  remember(p.ids);
+  return p.topics;
+}
+function start(id) {
+  if (MODES[id].series) {
+    const topics = deal(7);
+    series({ id, topics, results: [], aims: topics.map(() => 20 + 5 * Math.floor(Math.random() * 14)) });
+  } else ({ roundup, chain, rarer, party })[id]();
+}
+
+/* ---------- series: daily, rarest, most common, bullseye ---------- */
+
+const total = (results) => results.reduce((s, r) => s + r.points, 0);
+
+async function daily(day) {
+  const v = visit;
+  if (!await ready() || v !== visit) return;
+  const saved = store.days[day] ??= { results: [], onTime: day === E.dayNumber() };
+  const run = { id: 'daily', day, topics: lib.daily(day), results: saved.results };
+  if (saved.done) ending(run, false); else series(run);
+}
+
+const scale = (rarity, aim) => `<div class="scale">${aim === undefined ? '' : `<u style="left:${aim}%" data-n="${aim}"></u>`}${rarity === null ? '' : `<i style="left:${rarity}%"></i>`}</div>`;
+
+function series(run) {
+  const i = run.results.length, topic = run.topics[i], aim = run.aims?.[i], aiming = run.id === 'bullseye';
+  const score = E.SCORE[run.id === 'daily' ? 'rarest' : run.id];
+  screen(`<section class="play">${topBar(`${i + 1} of ${run.topics.length}`, total(run.results))}
+    <div class="ask"><h1>${topic.prompt}</h1>${aiming ? scale(null, aim) : ''}${answerBox()}<button class="link" id="skip" type="button">Skip this one</button></div>${flock()}</section>`);
+  const input = $('#a');
+  input.focus({ preventScroll: true });
+  const done = (hit) => {
+    clock.stop();
+    const rarity = hit ? topic.rarity(hit.rank) : null, points = hit ? score(rarity, aim) : 0;
+    run.results.push({ prompt: topic.prompt, name: hit?.name ?? null, rarity, points });
+    if (run.day) { const s = store.days[run.day]; s.results = run.results; s.done = run.results.length === run.topics.length; save(); }
+    if (rarity >= 95) find(hit.name, topic.prompt);
+    reveal(run, topic, hit, rarity, points, aiming ? aim : undefined);
+  };
+  const clock = startClock(store.seconds, () => done(topic.match(input.value)));   // whatever is typed at the bell counts
+  $('#skip').onclick = () => done(null);
+  $('#f').onsubmit = (e) => {
+    e.preventDefault();
+    if (!input.value.trim()) return;
+    const hit = topic.match(input.value);
+    if (hit) done(hit); else refuse(`“${input.value.trim()}” isn’t on the list. Try another.`);
+  };
+}
+
+const people = (share) => { const n = Math.round(share); return n < 1 ? 'Fewer than 1 in 100 would say it' : `About ${n} in 100 would say it`; };
+
+function bars(topic, mine) {
+  const top = topic.top(5), most = topic.share(top[0]);
+  const row = (r) => `<div class="${r === mine ? 'mine' : ''}" style="--w:${Math.max(3, 100 * topic.share(r) / most)}%"><span>${esc(topic.name(r))}</span><span>${topic.share(r) < 1 ? 'under 1' : Math.round(topic.share(r))}</span></div>`;
+  return `<div class="bars">${top.map(row).join('')}${mine != null && !top.includes(mine) ? row(mine) : ''}</div>`;
+}
+
+function reveal(run, topic, hit, rarity, points, aim) {
+  const last = run.results.length === run.topics.length;
+  const rare = topic.examples(75, 97, 4, Math.random, hit?.rank).map((r) => esc(topic.name(r))).join(', ');
+  document.activeElement?.blur();
+  $('.top output').textContent = total(run.results);
+  $('.ask').outerHTML = `<div class="result"><div><p>${topic.prompt}</p><h1>${hit ? esc(hit.name) : 'No answer'}</h1>
+      <p class="pts">+${points} <small>${hit ? E.label(rarity) : ''}</small></p>
+      <p>${hit ? people(topic.share(hit.rank)) : 'Nothing said, nothing scored'}${hit?.typo ? '. We fixed your spelling' : ''}.</p>${scale(rarity, aim)}</div>
+    <div><h2>Out of 100 people</h2>${bars(topic, hit?.rank)}<p class="also">Rarer ideas: ${rare}</p></div>
+    <div class="row"><button class="go" id="next" type="button">${last ? 'See your score' : 'Next prompt'}</button></div></div>`;
+  if (hit) gather(Math.round(topic.share(hit.rank)), hit.name, rarity >= 95);
+  play(rarity >= 95 ? 'baa' : points >= 50 ? 'good' : 'poor');
+  say(`${hit ? hit.name : 'No answer'}, ${points} points`);
+  const next = $('#next'), shown = performance.now();
+  next.onclick = () => { if (performance.now() - shown > 350) last ? ending(run, true) : series(run); };
+  next.focus({ preventScroll: true });
+}
+
+function ending(run, fresh) {
+  const score = total(run.results), record = fresh && finish(run.id, score);
+  const title = run.day ? E.dayDate(run.day).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) : MODES[run.id].name;
+  const blacks = run.results.filter((r) => r.rarity >= 95).length;
+  screen(`<section class="sheet"><div class="inner"><h1>${title}</h1><p class="total">${score}<small> / 700</small></p>
+    <p class="lead-in">${record ? 'Your best yet. ' : ''}${blacks ? `${blacks} black sheep found.` : score < 200 ? 'You blend right in.' : 'No black sheep this time.'}</p>
+    <div class="row"><button class="go" id="again" type="button">${run.day ? 'Play Rarest' : 'Play again'}</button>${run.day ? '<button class="quiet" id="copy" type="button">Copy result</button>' : ''}<a class="link" href="#home" style="line-height:44px;color:inherit">All modes</a></div>
+    <ol class="list">${run.results.map((r) => `<li><span>${r.prompt}</span><b>${r.name ? esc(r.name) : 'No answer'}</b><strong>${r.points}</strong></li>`).join('')}</ol></div></section>`);
+  $('#again').onclick = () => { if (run.day) location.hash = 'rarest'; else start(run.id); };
+  if (run.day) $('#copy').onclick = async (e) => {
+    const squares = run.results.map((r) => r.rarity === null ? '⬜' : r.rarity >= 95 ? '⬛' : r.rarity >= 75 ? '🟪' : r.rarity >= 50 ? '🟦' : r.rarity >= 25 ? '🟩' : '🟨').join('');
+    try { await navigator.clipboard.writeText(`Black Sheep, ${title}\n${squares}\n${score}/700`); e.target.textContent = 'Copied'; }
+    catch { e.target.textContent = 'Couldn’t copy'; }
+  };
+}
+
+/** Shared ending for the modes with a single score. */
+function scoreEnd(id, score, unit, body) {
+  const record = finish(id, score);
+  screen(`<section class="sheet"><div class="inner"><h1>${MODES[id].name}</h1><p class="total">${score}<small> ${unit}</small></p>
+    <p class="lead-in">${record ? 'Your best yet.' : store.best[id] ? `Your best is ${store.best[id]}.` : ''}</p>
+    <div class="row"><button class="go" id="again" type="button">Play again</button><a class="link" href="#home" style="line-height:44px;color:inherit">All modes</a></div>${body}</div></section>`);
+  $('#again').onclick = () => start(id);
+  $('#again').focus({ preventScroll: true });
+}
+
+/* ---------- top ten ---------- */
+
+function roundup() {
+  const topic = deal(1, { words: false, group: store.group === 'Words' ? 'Everything' : store.group })[0];
+  const top = topic.top(10), got = new Set(), others = [];
+  screen(`<section class="play">${topBar('Top ten', '0')}<div class="ask"><h1>${topic.prompt}</h1>${answerBox('Try it')}<div class="board" id="board"></div><button class="link" id="stop" type="button">Give up</button></div></section>`);
+  const draw = () => { $('#board').innerHTML = top.map((r, i) => `<div class="${got.has(r) ? 'got' : ''}"><b>${i + 1}</b><span>${got.has(r) ? esc(topic.name(r)) : ''}</span></div>`).join(''); };
+  draw(); $('#a').focus({ preventScroll: true });
+  const end = () => {
+    play(got.size > 5 ? 'good' : 'poor');
+    scoreEnd('roundup', got.size, 'of 10', `<h2>${topic.prompt}</h2><div class="board">${top.map((r, i) => `<div class="${got.has(r) ? 'got' : 'missed'}"><b>${i + 1}</b><span>${esc(topic.name(r))}</span></div>`).join('')}</div>${others.length ? `<p>You also said ${others.map((r) => `${esc(topic.name(r))} (${r + 1})`).join(', ')}.</p>` : ''}`);
+  };
+  const clock = startClock(store.seconds && 75, end);
+  $('#stop').onclick = end;
+  $('#f').onsubmit = (e) => {
+    e.preventDefault();
+    const input = $('#a'), text = input.value.trim(), hit = topic.match(text);
+    if (!text) return;
+    if (!hit) return refuse(`“${text}” isn’t on the list.`);
+    if (got.has(hit.rank) || others.includes(hit.rank)) return refuse(`You’ve already said ${hit.name}.`);
+    input.value = '';
+    if (!top.includes(hit.rank)) { others.push(hit.rank); $('#msg').textContent = `${hit.name} is number ${hit.rank + 1}.`; play('poor'); return; }
+    got.add(hit.rank); draw(); play('good');
+    $('#score').textContent = got.size; $('#msg').textContent = `${hit.name} is on the board.`;
+    if (got.size === 10) { clock.stop(); end(); }
+  };
+}
+
+/* ---------- word chain ---------- */
+
+function chain() {
+  const words = lib.words, openers = words.list.slice(200, 3000).filter((w) => w.length > 3 && w.length < 8 && /[adeghklmnoprst]$/.test(w));
+  const used = [openers[Math.floor(Math.random() * openers.length)]];
+  let score = 0, best = null;
+  screen(`<section class="play">${topBar('0 words', '0')}<div class="ask"><p>Next word starts with the marked letter</p><h1 class="chain" id="now"></h1>${answerBox('Add')}<p class="trail" id="trail"></p></div>${flock()}</section>`);
+  const draw = () => {
+    const w = used.at(-1);
+    $('#now').innerHTML = `${w.slice(0, -1)}<mark>${w.at(-1)}</mark>`;
+    $('#trail').textContent = used.slice(-8, -1).join(' → ');
+  };
+  draw(); $('#a').focus({ preventScroll: true });
+  const clock = startClock(20, () => {
+    play('poor');
+    scoreEnd('chain', score, score === 1 ? 'point' : 'points', `<p>${used.length - 1} ${used.length === 2 ? 'word' : 'words'}${best ? `, and your rarest was <b>${best.w}</b>` : ''}.</p><p class="trail">${used.join(' → ')}</p>`);
+  });
+  $('#f').onsubmit = (e) => {
+    e.preventDefault();
+    const input = $('#a'), w = input.value.trim().toLowerCase(), need = used.at(-1).at(-1);
+    if (!w) return;
+    if (w[0] !== need) return refuse(`It has to start with ${need.toUpperCase()}.`);
+    if (w.length < 3) return refuse('Three letters or longer.');
+    if (used.includes(w)) return refuse('You’ve used that one.');
+    if (!words.has(w)) return refuse(`“${w}” isn’t in the dictionary.`);
+    const rarity = words.rarity(w), bonus = E.chainBonus(rarity), points = 10 + rarity;
+    used.push(w); score += points; input.value = '';
+    if (!best || rarity > best.rarity) best = { w, rarity };
+    clock.add(bonus, 40);
+    draw(); play(rarity >= 75 ? 'baa' : 'good');
+    $('.top>span').textContent = `${used.length - 1} ${used.length === 2 ? 'word' : 'words'}`;
+    $('#score').textContent = score; $('#msg').textContent = `+${points} points, +${bonus} seconds`;
+  };
+}
+
+/* ---------- which is rarer? ---------- */
+
+function rarer() {
+  let right = 0, lives = 3, queue = [];
+  const round = () => {
+    if (!queue.length) queue = deal(12);
+    const topic = queue.pop(), two = E.pair(topic, right, Math.random), rare = Math.max(...two);
+    screen(`<section class="play">${topBar(`${lives} ${lives === 1 ? 'life' : 'lives'} left`, right)}<div class="ask"><p>Which would fewer people say?</p><h1>${topic.prompt}</h1>
+      <div class="duo">${two.map((r) => `<button type="button" data-r="${r}">${esc(topic.name(r))}<small></small></button>`).join('')}</div><div id="after" style="min-height:52px"></div></div>${flock()}</section>`);
+    startClock(0);
+    const buttons = [...document.querySelectorAll('.duo button')];
+    const choose = (b) => {
+      if (b.disabled) return;
+      const ok = +b.dataset.r === rare;
+      if (ok) right++; else lives--;
+      buttons.forEach((x) => { x.disabled = true; const r = +x.dataset.r; if (r === rare) x.classList.add('right'); $('small', x).textContent = people(topic.share(r)).replace(' would say it', ''); });
+      gather(Math.round(topic.share(rare)), topic.name(rare), true);
+      play(ok ? 'good' : 'wrong'); say(ok ? 'Right' : 'Wrong');
+      $('#score').textContent = right; $('.top>span').textContent = `${lives} ${lives === 1 ? 'life' : 'lives'} left`;
+      $('#after').innerHTML = `<div class="row"><b>${ok ? 'Right' : 'Not this time'}</b><button class="go" id="next" type="button">${lives ? 'Next pair' : 'See your score'}</button></div>`;
+      $('#next').onclick = () => lives ? round() : scoreEnd('rarer', right, 'right', '');
+      $('#next').focus({ preventScroll: true });
+    };
+    buttons.forEach((b) => { b.onclick = () => choose(b); });
+    listen(document, 'keydown', (e) => { if (e.key === 'ArrowLeft') choose(buttons[0]); if (e.key === 'ArrowRight') choose(buttons[1]); });
+  };
+  round();
+}
+
+/* ---------- pass the phone ---------- */
+
+function party() {
+  const names = store.names.map((n, i) => n.trim() || `Player ${i + 1}`), topics = deal(5), scores = names.map(() => 0);
+  let round = 0, said = [];
+  const handoff = () => {
+    const who = names[said.length];
+    screen(`<section class="sheet"><div class="inner"><p>Round ${round + 1} of ${topics.length}</p><h1>Pass it to ${esc(who)}</h1><p class="lead-in">Everyone else, look away.</p><button class="go" id="go" type="button">I’m ${esc(who)}</button></div>${flock()}</section>`);
+    $('#go').onclick = ask;
+  };
+  const ask = () => {
+    const topic = topics[round];
+    screen(`<section class="play">${topBar(esc(names[said.length]), '')}<div class="ask"><h1>${topic.prompt}</h1>${answerBox()}<button class="link" id="skip" type="button">Skip</button></div>${flock()}</section>`);
+    $('#a').focus({ preventScroll: true });
+    const done = (hit) => { clock.stop(); said.push(hit); said.length < names.length ? handoff() : show(); };
+    const clock = startClock(store.seconds, () => done(topic.match($('#a').value)));
+    $('#skip').onclick = () => done(null);
+    $('#f').onsubmit = (e) => {
+      e.preventDefault();
+      const text = $('#a').value.trim(), hit = topic.match(text);
+      if (!text) return;
+      if (hit) done(hit); else refuse(`“${text}” isn’t on the list. Try another.`);
+    };
+  };
+  const show = () => {
+    const topic = topics[round], ranks = said.map((h) => h?.rank ?? null), points = E.partyScores(ranks, topic);
+    points.forEach((p, i) => { scores[i] += p; });
+    const last = ++round === topics.length, high = Math.max(...scores), winners = names.filter((_, i) => scores[i] === high);
+    screen(`<section class="sheet"><div class="inner"><p>${topic.prompt}</p><h1>${last ? (winners.length > 1 ? 'It’s a draw' : `${esc(winners[0])} wins`) : 'The answers'}</h1>
+      <ol class="list">${names.map((n, i) => `<li><span>${esc(n)}, ${scores[i]} in total</span><b>${said[i] ? esc(said[i].name) : 'No answer'}${ranks[i] !== null && ranks.filter((r) => r === ranks[i]).length > 1 ? ' (matched)' : ''}</b><strong>+${points[i]}</strong></li>`).join('')}</ol>
+      <div class="row"><button class="go" id="next" type="button">${last ? 'Play again' : 'Next round'}</button>${last ? '<a class="link" href="#home" style="line-height:44px;color:inherit">All modes</a>' : ''}</div></div></section>`);
+    play(Math.max(...points) >= 95 ? 'baa' : 'good');
+    said = [];
+    $('#next').onclick = last ? party : handoff;
+  };
+  handoff();
+}
+
+/* ---------- dialogs ---------- */
+
+function dialog(title, body) {
+  $('#d-title').textContent = title; $('#d-body').innerHTML = body; $('#d-body').onclick = null;
+  $('#dialog').showModal(); $('#dialog').scrollTop = 0;
+}
+$('#b-how').onclick = () => dialog('How to play', `<p>You get a prompt, such as “Name a fruit”. Type one thing that fits. Then 100 sheep show how many people would have said the same.</p>
+  <ul><li>In most modes, rarer is better. The obvious answer scores 0 and a black sheep scores 95 or more.</li><li>A wrong answer costs nothing but time, so try again.</li><li>Plurals, spacing and small typos are forgiven.</li><li>If the clock runs out, whatever you’ve typed counts.</li></ul>
+  <h3>Where the numbers come from</h3><p>Popularity is an estimate. Common answers are ranked by hand, and words and long-tail answers by how often they appear in written English. Some good answers will be missing.</p>
+  <h3>Modes</h3><ul>${Object.values(MODES).map((m) => `<li><b>${m.name}.</b> ${m.tag}</li>`).join('')}</ul>`);
+$('#b-stats').onclick = () => {
+  const days = Object.values(store.days).filter((d) => d.done);
+  const plays = Object.values(store.plays).reduce((a, b) => a + b, 0);
+  dialog('Your stats', `<div class="stat"><p><b>${plays}</b>games finished</p><p><b>${streak(E.dayNumber())}</b>day streak</p><p><b>${days.length ? Math.max(...days.map((d) => total(d.results))) : 0}</b>best daily</p></div>
+    <h3>Best by mode</h3>${Object.entries(MODES).some(([id]) => store.best[id]) ? `<ul class="list">${Object.entries(MODES).filter(([id]) => store.best[id]).map(([id, m]) => `<li><b>${m.name}</b><strong>${store.best[id]}</strong></li>`).join('')}</ul>` : '<p>Finish a game to set your first best.</p>'}
+    <h3>Your black sheep</h3><p>${store.finds.length ? store.finds.slice(0, 60).map((f) => esc(f.name)).join(', ') : 'Answers that score 95 or more for rarity are kept here.'}</p>`);
+};
+$('#b-settings').onclick = () => {
+  dialog('Settings', `<label class="set" for="s-time">Time for each prompt<select id="s-time">${[[15, '15 seconds'], [25, '25 seconds'], [45, '45 seconds'], [0, 'No limit']].map(([v, t]) => `<option value="${v}" ${v === store.seconds ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="set" for="s-sound">Sound<input type="checkbox" id="s-sound" ${store.sound ? 'checked' : ''}></label><p>Changes to the time apply from the next prompt.</p>`);
+  $('#s-time').onchange = (e) => { store.seconds = +e.target.value; save(); };
+  $('#s-sound').onchange = (e) => { store.sound = e.target.checked; save(); if (store.sound) play('baa'); };
+};
+
+/* ---------- routes ---------- */
+
+function route() {
+  visit++;
+  const id = location.hash.slice(1);
+  if (id === 'daily') daily(E.dayNumber()); else if (MODES[id]) intro(id); else home();
+}
+addEventListener('hashchange', route);
+route();
+// A link to the hash we're already on fires no hashchange (a past day opened from home, say).
+document.addEventListener('click', (e) => { if (e.target.closest('a[href^="#"]')?.hash === location.hash) route(); });

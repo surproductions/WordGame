@@ -1,0 +1,29 @@
+// Everything saved lives in this browser only.
+const KEY = 'black-sheep';
+const blank = { seconds: 25, sound: true, group: 'Everything', best: {}, plays: {}, recent: [], finds: [], days: {}, names: ['', ''] };
+let data = structuredClone(blank);
+try { data = { ...data, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* private mode: play on without saving */ }
+
+export const store = data;
+export function save() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* same */ } }
+
+/** Records a finished game and says whether it is a new best. */
+export function finish(mode, score) {
+  data.plays[mode] = (data.plays[mode] || 0) + 1;
+  const record = score > 0 && score > (data.best[mode] ?? 0);
+  if (record) data.best[mode] = score;
+  save();
+  return record;
+}
+export function remember(ids) { data.recent = [...ids, ...data.recent.filter((r) => !ids.includes(r))].slice(0, 40); save(); }
+export function find(name, prompt) {
+  if (data.finds.some((f) => f.name === name)) return;
+  data.finds.unshift({ name, prompt }); data.finds.length = Math.min(data.finds.length, 200); save();
+}
+/** Dailies finished on the day itself, counted back from today or yesterday. */
+export function streak(today) {
+  const ok = (d) => data.days[d]?.done && data.days[d].onTime;
+  let d = ok(today) ? today : today - 1, n = 0;
+  while (ok(d)) { n++; d--; }
+  return n;
+}
