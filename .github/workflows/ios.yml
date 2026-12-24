@@ -4,11 +4,14 @@ on:
   push:
     paths: [ios/**, .github/workflows/ios.yml]
 permissions:
-  contents: read
+  contents: write        # to attach the IPA to the ios-latest release
+concurrency: ios
 jobs:
-  ipa:
+  ios:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
@@ -20,27 +23,20 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -quiet
           mkdir Payload && cp -R build/Build/Products/Release-iphoneos/BlackSheep.app Payload/
           zip -qry BlackSheep-unsigned.ipa Payload
-      - uses: actions/upload-artifact@v4
-        with: { name: BlackSheep-ipa, path: BlackSheep-unsigned.ipa, if-no-files-found: error }
-  simulator:
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen
-      - run: cd ios && xcodegen
-      - name: Run it and take screenshots
+      - name: Run it in a simulator
         run: |
           xcodebuild -project ios/BlackSheep.xcodeproj -scheme BlackSheep -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,v in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in v if d['name'].startswith('iPhone')][-1])")
           xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b
           xcrun simctl install "$id" build/Build/Products/Release-iphonesimulator/BlackSheep.app
-          mkdir shots
           for s in home daily; do
             xcrun simctl launch --terminate-running-process "$id" com.surproductions.blacksheep -start $s
             sleep 20
-            xcrun simctl io "$id" screenshot shots/$s.png
+            xcrun simctl io "$id" screenshot simulator-$s.png
           done
-      - uses: actions/upload-artifact@v4
-        with: { name: screenshots, path: shots }
+      - name: Attach to the release
+        run: |
+          gh release view ios-latest >/dev/null 2>&1 || gh release create ios-latest --prerelease --target "$GITHUB_SHA" \
+            --title "Black Sheep for iPhone" --notes "Unsigned build for iOS 17.5 or later. Sideload it with a tool that signs it with your Apple ID, such as AltStore or Sideloadly."
+          gh release upload ios-latest BlackSheep-unsigned.ipa simulator-*.png --clobber

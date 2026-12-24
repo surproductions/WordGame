@@ -28,7 +28,7 @@ Any static host works, including GitHub Pages from the repository root.
 
 ## iOS app
 
-`ios/` wraps the same files in a small native app (iOS 17.5+). The **iOS app** workflow builds `BlackSheep-unsigned.ipa` on GitHub and opens it in a simulator. It runs when `ios/` changes, or by hand from the Actions tab.
+`ios/` wraps the same files in a small native app (iOS 17.5+). The **iOS app** workflow builds `BlackSheep-unsigned.ipa` on GitHub, opens the app in a simulator, and attaches both the IPA and screenshots to the `ios-latest` release. It runs when `ios/` changes, or by hand from the Actions tab.
 
 The IPA is unsigned, so an iPhone won't install it as is. Sideload it with a tool that signs it with your Apple ID, or add an Apple Developer account for TestFlight and the App Store.
 
