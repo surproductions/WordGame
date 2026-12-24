@@ -228,3 +228,4 @@ footer{padding-bottom:max(34px,calc(env(safe-area-inset-bottom) + 12px))}
 .inner,.result{margin-bottom:max(24px,calc(env(safe-area-inset-bottom) + 8px))}
 .wait .go{margin-top:18px}
 @media(max-width:600px){.result .row{bottom:max(10px,env(safe-area-inset-bottom))}}
+.set input,.set select{flex:none}.set select{width:132px}
