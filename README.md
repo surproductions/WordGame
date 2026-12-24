@@ -36,15 +36,27 @@ The IPA is unsigned, so an iPhone won't install it as is. Sideload it with a too
 
 Each prompt starts with an **estimate**, which counts as 200 imaginary players, so real answers take over as they arrive. Each result says how many real answers it's based on.
 
-For the estimate, common answers in `data/source/categories.txt` are ranked by hand. Obscure answers and all word prompts are ordered by how often they appear in written English.
+For the estimate, common answers in `data/source/categories.txt` are ranked by hand. Everything after them comes from Wikidata, WordNet and a few smaller datasets, ordered by how often each name appears in written English and how many languages have a page about it. Word prompts use word frequency alone.
 
 Real answers live in Supabase (`supabase/migrations`, client in `js/live.js`):
 
-- The tables are private. The public key in `js/live.js` can only call `record_answer` and `answer_counts`.
+- The tables are private. The public key in `js/live.js` can only call `record_answer`, `answer_counts` and `record_reject`.
 - Each player's first answer per prompt counts, once for Rarest and the daily, and once for Most common. Bullseye, Pass the phone and the other modes read counts but don't add to them.
 - Stored per answer: a random player ID, the prompt, the answer and the time. For rate limiting (400 answers an hour), a salted hash of the IP address is kept for a couple of hours after the next play.
 - Nothing is recorded from localhost. If the database is unreachable, the game uses its estimates.
 - Player IDs are made in the browser, so a determined cheat can still skew counts within the rate limit.
+
+The 54 topics hold about 91,000 answers between them, and word prompts accept about 278,000 words. To refresh the Wikidata lists, run `scripts/fetch_wikidata.py`.
+
+### Rejected answers
+
+Answers the game turns down are logged with the prompt and a random player ID, and deleted after 180 days. To see what players want most, run this in the Supabase SQL editor:
+
+```sql
+select * from private.wanted limit 100;
+```
+
+Add the good ones to `data/source/extra.txt` (or `categories.txt` for common ones) and rebuild.
 
 To add a prompt, add a line to `data/source/categories.txt` (most popular answer first), put its id in `GROUPS` in `scripts/build_data.py`, and run that script. Its header lists the setup.
 
@@ -59,6 +71,8 @@ To add a prompt, add a line to `data/source/categories.txt` (most popular answer
 
 - [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer: word order in `data/words.txt` (data CC BY-SA 4.0)
 - [an-array-of-english-words](https://www.npmjs.com/package/an-array-of-english-words): dictionary (MIT)
+- [Wikidata](https://www.wikidata.org): most topic answers (CC0)
+- [WordNet](https://wordnet.princeton.edu) by Princeton University: more answers and words (WordNet licence)
 - [corpora](https://www.npmjs.com/package/corpora): extra category answers (CC0)
 - [world-countries](https://www.npmjs.com/package/world-countries): countries and capitals (ODbL)
 - [naughty-words](https://www.npmjs.com/package/naughty-words): used to filter the dictionary (CC BY 4.0)

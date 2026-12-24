@@ -1,4 +1,4 @@
-// Real answer counts. The key is public by design: it can only call two
+// Real answer counts. The key is public by design: it can only call three
 // functions (see supabase/migrations). If they can't be reached, the game
 // carries on with its estimates.
 import { store, save } from './store.js';
@@ -42,8 +42,18 @@ function uuid() {
   return [...b].map((x) => x.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 }
 
-export function record(topic, pool, name) {
+function send(fn, body) {
   if (local || !store.share || status.reachable === false) return;
   if (!store.player) { store.player = uuid(); save(); }
-  call('record_answer', { p_player: store.player, p_topic: topic.id, p_pool: pool, p_answer: key(name) }, { keepalive: true }).catch(() => {});
+  call(fn, { p_player: store.player, ...body }, { keepalive: true }).catch(() => {});
+}
+
+export const record = (topic, pool, name) => send('record_answer', { p_topic: topic.id, p_pool: pool, p_answer: key(name) });
+
+/** Notes an answer we turned down, so good ones can be added to the lists. */
+export function reject(topic, text) {
+  const k = key(text);
+  if (k.length < 2 || k.length > 40) return;
+  if (topic.single && !new RegExp(topic.id.slice(2)).test(k)) return;   // broke the rule, so it's simply wrong
+  send('record_reject', { p_topic: topic.id, p_answer: k });
 }

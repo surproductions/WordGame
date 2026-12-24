@@ -97,15 +97,21 @@ const clamp = (n) => Math.max(0, Math.min(100, n));
 
 /** One prompt plus everything needed to judge an answer to it. */
 export class Topic {
-  constructor({ id, group, prompt, names, hidden = [], depth, dictionary, single }) {
-    Object.assign(this, { id, group, prompt, names, depth, dictionary, single });
+  constructor({ id, group, prompt, names, hidden = [], depth, head, dictionary, single }) {
+    Object.assign(this, { id, group, prompt, names, depth, head, dictionary, single });
     this.hidden = new Set(hidden);
-    this.index = new Map();
-    names.forEach((n, i) => { for (const alias of n.split('=')) { const k = key(alias); if (!this.index.has(k)) this.index.set(k, i); } });
     // Shares follow a long-tailed curve: a few answers take most of the flock.
     const n = Math.min(names.length, depth + 1);
     this.weight = 0;
     for (let i = 0; i < n; i++) this.weight += curve(i);
+  }
+  /** Every accepted spelling, built the first time it's needed: some lists run to thousands. */
+  get index() {
+    if (!this.spellings) {
+      this.spellings = new Map();
+      this.names.forEach((n, i) => { for (const alias of n.split('=')) { const k = key(alias); if (!this.spellings.has(k)) this.spellings.set(k, i); } });
+    }
+    return this.spellings;
   }
   get size() { return this.names.length; }
   name(rank) { return this.names[rank].split('=')[0]; }
@@ -122,15 +128,27 @@ export class Topic {
     const max = k.length >= 9 ? 2 : 1;
     let best = null, d = max + 1;
     for (const [other, rank] of this.index) {
-      if (other.length < 4) continue;
-      const e = distance(k, other, max);
+      if (other.length < (rank < 150 ? 4 : 7)) continue;             // obscure names need a closer match
+      const e = distance(k, other, rank < 150 ? max : 1);
+      if (rank >= 150 && e > 1) continue;
       if (e < d || (e === d && best !== null && rank < best)) { d = e; best = rank; }
     }
     return best === null ? null : hit(best, true);
   }
 
-  /** 0 is the first thing everyone says, 100 is all alone. */
-  rarity(rank) { return clamp(Math.round(100 * Math.log(rank + 1) / Math.log(this.depth + 1))); }
+  /** 0 is the first thing everyone says, 99 is all alone. 100 is kept for the Golden Fleece. */
+  rarity(rank) { return Math.min(99, clamp(Math.round(100 * Math.log(rank + 1) / Math.log(this.depth + 1)))); }
+
+  /**
+   * The three Golden Fleece answers for a game. They're picked for being
+   * satisfying to land on: off the beaten track, but known to plenty of people.
+   */
+  golden(seed) {
+    const [from, to] = this.single ? [this.depth * 0.12, this.depth * 0.5] : [this.head * 0.45, this.head];
+    const pool = [];
+    for (let i = Math.floor(from); i < to; i++) if (!this.hidden.has(i)) pool.push(i);
+    return shuffle(pool, rng(`gold-${this.id}-${seed}`)).slice(0, 3).map((i) => this.name(i));
+  }
 
   /** Estimated number of people in every 100 who would say it. */
   share(rank) { return this.shares ? this.shares[rank] : 100 * curve(rank) / this.weight; }
@@ -147,7 +165,7 @@ export class Topic {
       if (i !== undefined) mass[i] += n - 0.75;
     }
     const order = [...mass.keys()].sort((a, b) => mass[b] - mass[a] || a - b);
-    const t = new Topic({ ...this, names: order.map((i) => this.names[i]), hidden: order.flatMap((i, r) => this.hidden.has(i) ? [r] : []) });
+    const t = new Topic({ ...this, spellings: undefined, names: order.map((i) => this.names[i]), hidden: order.flatMap((i, r) => this.hidden.has(i) ? [r] : []) });
     t.votes = total;
     t.shares = order.map((i) => 100 * mass[i] / (PRIOR + total));
     return t;
@@ -172,7 +190,7 @@ const curve = (i) => (i + 1.7) ** -1.15;
 
 export function buildTopics(categories, words) {
   const topics = categories.map((c) => new Topic({
-    ...c, names: c.answers, dictionary: words, depth: Math.max(20, Math.min(c.answers.length - 1, 120)),
+    ...c, names: c.answers, dictionary: words, depth: Math.max(20, Math.min(c.answers.length - 1, 400)),
   }));
   const rules = RULES.map(([prompt, re]) => () => {
     const names = words.list.filter((w) => re.test(w));
@@ -225,8 +243,19 @@ export class Library {
 
 /* ---------- scoring ---------- */
 
-export const LABELS = [[95, 'Black sheep'], [75, 'Rare'], [50, 'Uncommon'], [25, 'Common'], [0, 'Flock favourite']];
-export const label = (rarity) => LABELS.find(([min]) => rarity >= min)[1];
+/** Rarity levels, best first. `at` is the lowest rarity that reaches the level. */
+export const LEVELS = [
+  { id: 'gold', name: 'Golden Fleece', at: 100, square: '🌟', about: 'One of three hidden answers per prompt' },
+  { id: 'black', name: 'Black Sheep', at: 88, square: '⬛', about: 'Hardly anyone would say it' },
+  { id: 'stray', name: 'Stray', at: 75, square: '🟪', about: 'Wandered well away from the flock' },
+  { id: 'rare', name: 'Rare', at: 62, square: '🟦', about: 'A good, unusual answer' },
+  { id: 'uncommon', name: 'Uncommon', at: 48, square: '🟩', about: 'Not the first thing most people say' },
+  { id: 'familiar', name: 'Familiar', at: 33, square: '🟨', about: 'Plenty of others said it' },
+  { id: 'common', name: 'Common', at: 15, square: '🟧', about: 'One of the usual answers' },
+  { id: 'flock', name: 'Flock Favourite', at: 0, square: '⬜', about: 'What everybody says' },
+];
+export const BLACK = 88;
+export const level = (rarity) => LEVELS.find((l) => rarity >= l.at);
 
 export const SCORE = {
   rarest: (rarity) => rarity,

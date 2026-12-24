@@ -34,14 +34,14 @@ export function flock() {
 }
 
 /** Walks `n` of the hundred over to you; if nobody comes, you are the black sheep. */
-export function gather(n, name, black) {
+export function gather(n, name, black, gold = false) {
   const m = document.getElementById('meadow');
   if (!m) return;
   m.parentElement.classList.add('shown');
   const you = m.querySelector('.you'), tag = you.querySelector('b');
   tag.textContent = name; tag.hidden = false;
   you.classList.add('hop');
-  if (black) you.querySelector('.sheep').classList.add('black');
+  if (black) you.querySelector('.sheep').classList.add(gold ? 'gold' : 'black');
   const r = rng(name), all = [...m.querySelectorAll('.s:not(.you)')].sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left));
   all.slice(0, Math.max(0, n - 1)).forEach((s, i) => {
     const turn = i * 2.4, far = 13 + Math.sqrt(i) * 3;

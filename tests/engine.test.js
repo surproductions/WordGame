@@ -27,10 +27,10 @@ test('typos are forgiven, other real words are not', () => {
 test('rarity runs from 0 to 100 and shares shrink', () => {
   for (const t of lib.topics) {
     assert.equal(t.rarity(0), 0, t.id);
-    assert.ok(t.rarity(t.size - 1) >= 95, t.id);
+    assert.equal(t.rarity(t.size - 1), 99, t.id);
     assert.ok(t.share(0) < 30 && t.share(0) > t.share(1), t.id);
     assert.ok(t.size >= 35, t.id);
-    for (const n of t.names) assert.ok(t.match(n.split('=')[0]), `${t.id}: ${n}`);
+    for (const n of t.names) assert.ok(t.index.has(E.key(n.split('=')[0])), `${t.id}: ${n}`);
   }
 });
 test('every word prompt has plenty of answers', () => {
@@ -82,4 +82,17 @@ test('real answers take over from the estimate', () => {
 test('the database knows every topic', () => {
   const sql = readFileSync(new URL('../supabase/migrations/20261224000000_answers.sql', import.meta.url), 'utf8');
   for (const t of [...lib.topics, ...lib.rules.map((_, i) => lib.word(i))]) assert.ok(sql.includes(`('${t.id}')`), t.id);
+});
+test('levels run from Flock Favourite to Golden Fleece', () => {
+  assert.equal(E.level(0).name, 'Flock Favourite');
+  assert.equal(E.level(99).name, 'Black Sheep');
+  assert.equal(E.level(100).name, 'Golden Fleece');
+  for (const t of lib.topics) {
+    const reached = new Set(Array.from({ length: t.size }, (_, r) => E.level(t.rarity(r)).id));
+    assert.equal(reached.size, 7, `${t.id} reaches ${[...reached]}`);
+    const gold = t.golden(24);
+    assert.deepEqual(gold, t.golden(24));
+    assert.equal(new Set(gold).size, 3);
+    for (const g of gold) assert.ok(t.match(g).rank < t.head);
+  }
 });
