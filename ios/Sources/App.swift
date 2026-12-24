@@ -4,7 +4,7 @@ import WebKit
 /// Serves the bundled game at app://game/, because pages opened from file:// can't fetch their data.
 final class GameFiles: NSObject, WKURLSchemeHandler {
     private let root = Bundle.main.resourceURL!.appendingPathComponent("web").standardizedFileURL
-    private let types = ["html": "text/html", "css": "text/css", "js": "text/javascript", "json": "application/json", "txt": "text/plain"]
+    private let types = ["html": "text/html", "css": "text/css", "js": "text/javascript", "json": "application/json", "txt": "text/plain", "woff2": "font/woff2"]
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let url = task.request.url!
@@ -24,7 +24,10 @@ final class GameFiles: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
-final class GameController: UIViewController {
+final class GameController: UIViewController, WKNavigationDelegate {
+    /// iOS may drop the page to free memory while the app is in the background; without this it comes back blank.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         // The page's sky colour, showing behind the status bar.
@@ -36,6 +39,7 @@ final class GameController: UIViewController {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(GameFiles(), forURLScheme: "app")
         let web = WKWebView(frame: .zero, configuration: config)
+        web.navigationDelegate = self
         web.isOpaque = false
         web.backgroundColor = sky
         web.scrollView.contentInsetAdjustmentBehavior = .never
@@ -49,7 +53,9 @@ final class GameController: UIViewController {
         ])
         // `-start daily` opens a mode directly; the build check uses it.
         let start = UserDefaults.standard.string(forKey: "start") ?? "home"
-        web.load(URLRequest(url: URL(string: "app://game/index.html#\(start)")!))
+        // `-host localhost` marks a test run, which never counts as a player.
+        let host = UserDefaults.standard.string(forKey: "host") ?? "game"
+        web.load(URLRequest(url: URL(string: "app://\(host)/index.html#\(start)")!))
     }
 }
 

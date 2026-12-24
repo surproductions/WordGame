@@ -65,6 +65,14 @@ test('pairs are always two different, visible answers', () => {
     assert.notEqual(a, b); assert.ok(!t.hidden.has(a) && !t.hidden.has(b));
   }
 });
+test('a rare answer stays rare when one or two people say it', () => {
+  for (const id of ['bird', 'cheese', 'shape', 'farm']) {
+    const t = topic(id), r = t.size - 1, k = E.key(t.name(r));
+    const after = (n) => { const l = t.withCounts(new Map([[k, n]]), n); return l.rarity(l.index.get(k)); };
+    assert.ok(after(1) >= 95, `${id}: one vote gives ${after(1)}`);
+    assert.ok(after(2) >= 74 && after(1) > after(5) && after(5) > after(50), `${id}: ${[1, 2, 5, 50].map(after)}`);
+  }
+});
 test('real answers take over from the estimate', () => {
   const t = topic('farm'), goat = t.match('goat').rank;
   const few = t.withCounts(new Map([['guineafowl', 1]]), 1);
@@ -107,4 +115,16 @@ test('every answer is listed once, under its level, and shares add up to 100%', 
     assert.ok(Math.abs(sum - 100) < 1e-6, `${t.id} ${sum}`);
   }
   assert.deepEqual([14.2, 3.21, 0.054, 0.001].map(E.percent), ['14%', '3.2%', '0.05%', 'under 0.01%']);
+});
+
+test('no prompt comes up two days running', () => {
+  for (let d = 1; d < 400; d++) {
+    const today = new Set(lib.daily(d).map((t) => t.id));
+    for (const t of lib.daily(d + 1)) assert.ok(!today.has(t.id), `day ${d + 1} repeats ${t.id}`);
+  }
+});
+test('close calls go to the likelier word', () => {
+  for (const [id, typed, meant] of [['africa', 'malwi', 'Malawi'], ['wild', 'beavr', 'beaver'], ['city', 'akansas', 'Arkansas'], ['veg', 'brocoli', 'broccoli'], ['breakfast', 'arepa', 'arepa']])
+    assert.equal(topic(id).match(typed)?.name, meant);
+  assert.equal(topic('bird').match('peasant'), null);
 });

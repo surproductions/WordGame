@@ -29,8 +29,8 @@ const MODES = {
 
 /* ---------- data ---------- */
 
-let lib, loadError;
-const loading = (async () => {
+let lib, loading;
+const fetchWords = () => loading ??= (async () => {
   const get = async (path) => { const r = await fetch(path); if (!r.ok) throw new Error(path + ' ' + r.status); return r; };
   let got = 0;
   const read = async (path) => {
@@ -45,12 +45,17 @@ const loading = (async () => {
   };
   const [cats, words] = await Promise.all([read('data/categories.json'), read('data/words.txt')]);
   lib = E.buildTopics(JSON.parse(cats), new E.Words(words));
-})().catch((e) => { loadError = e; });
+})().catch(() => { loading = null; });       // so the next try starts afresh
+fetchWords();
 
 async function ready() {
-  if (!lib && !loadError) screen('<p class="wait">Rounding up the dictionary…<br><span id="bytes"></span></p>');
-  await loading;
-  if (loadError) screen('<p class="wait">The word lists didn’t load. Check your connection, then reload the page.</p>');
+  const v = visit;
+  if (!lib) screen('<p class="wait">Rounding up the dictionary…<br><span id="bytes"></span></p>');
+  await fetchWords();
+  if (!lib && v === visit) {
+    screen('<div class="wait"><p>The word lists didn’t load. Check your connection.</p><button class="go" id="retry" type="button">Try again</button></div>');
+    $('#retry').onclick = route;
+  }
   return !!lib;
 }
 
@@ -61,7 +66,7 @@ let visit = 0;
 let losing = null;         // during a game: says whether quitting now would lose anything
 function screen(html, stake = null) {
   cleanup.forEach((f) => f()); cleanup = [];
-  losing = stake;
+  losing = stake; homeDay = 0;
   $('#quit').hidden = false; $('#quit span').textContent = stake ? 'Quit' : 'Home';
   app.innerHTML = html;
   scrollTo(0, 0);
@@ -106,24 +111,25 @@ function refuse(text) {
 
 /* ---------- home ---------- */
 
+let homeDay = 0;           // the day the home screen was drawn for, or 0 when it isn't showing
 function home() {
   const day = E.dayNumber(), today = store.days[day], run = streak(day);
-  const button = today?.done ? 'See today' : today ? 'Finish today' : 'Play today';
+  const button = today?.done ? 'See today' : today?.results.length ? 'Finish today' : 'Play today';
   const note = today?.done ? `You scored ${total(today.results)} of 700. New prompts at midnight.` : 'Seven prompts, the same for everyone.';
   screen(`<section class="hero"><div class="sun"></div><div class="cloud" style="left:8%;top:70px"></div><div class="cloud" style="left:70%;top:150px"></div>
     <h1>Black Sheep</h1><p>Say what the rest of the flock won’t.</p>
     <div class="pair"><a class="go" href="#daily">${button}</a><button class="quiet" id="past" type="button">Past days</button></div>
     <p class="note">${note}${run ? ` ${run}-day streak.` : ''}</p>${heroMeadow()}</section>
-    <section class="fields" aria-label="Game modes"><a class="field" href="#daily" style="--f:#9fd3ee;--a:80deg"><h2>Today’s seven</h2><p>Seven prompts, the same for everyone. New ones at midnight.</p><small>${today?.done ? `You scored ${total(today.results)}` : today ? 'Started' : ''}</small><span class="pic">${['', 'black', ''].map((c) => sheep(c)).join('')}</span></a>${Object.entries(MODES).map(([id, m]) => `<a class="field" href="#${id}" style="--f:${m.f};--a:${m.a}"><h2>${m.name}</h2><p>${m.tag}</p><small>${store.best[id] ? 'Best ' + store.best[id] : ''}</small><span class="pic">${m.pic.map((c) => sheep(c)).join('')}</span></a>`).join('')}</section>
+    <section class="fields" aria-label="Game modes"><a class="field" href="#daily" style="--f:#9fd3ee;--a:80deg"><h2>Today’s seven</h2><p>Seven prompts, the same for everyone. New ones at midnight.</p><small>${today?.done ? `You scored ${total(today.results)}` : today?.results.length ? 'Started' : ''}</small><span class="pic">${['', 'black', ''].map((c) => sheep(c)).join('')}</span></a>${Object.entries(MODES).map(([id, m]) => `<a class="field" href="#${id}" style="--f:${m.f};--a:${m.a}"><h2>${m.name}</h2><p>${m.tag}</p><small>${store.best[id] ? 'Best ' + store.best[id] : ''}</small><span class="pic">${m.pic.map((c) => sheep(c)).join('')}</span></a>`).join('')}</section>
     <footer><p>Popularity starts as our estimate and shifts towards what players really say. Each result shows how many answers it’s based on.</p></footer>`);
-  $('#quit').hidden = true; $('#past').onclick = pastDays;
+  $('#quit').hidden = true; homeDay = day; $('#past').onclick = pastDays;
 }
 
 function pastDays() {
   const day = E.dayNumber(), rows = [];
   for (let d = day; d > Math.max(0, day - 30); d--) {
     const s = store.days[d];
-    rows.push(`<button class="quiet" type="button" data-d="${d}">${E.dayDate(d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}<small>${s?.done ? `${total(s.results)} points` : s ? 'Started' : 'Not played'}</small></button>`);
+    rows.push(`<button class="quiet" type="button" data-d="${d}">${E.dayDate(d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}<small>${s?.done ? `${total(s.results)} points` : s?.results.length ? 'Started' : 'Not played'}</small></button>`);
   }
   dialog('Past days', `<p>Catch up on any of the last 30. Only today’s counts towards your streak.</p><div class="days">${rows.join('')}</div>`);
   $('#d-body').onclick = (e) => { const b = e.target.closest('[data-d]'); if (b) { $('#dialog').close(); daily(+b.dataset.d); } };
@@ -181,8 +187,8 @@ const total = (results) => results.reduce((s, r) => s + r.points, 0);
 async function daily(day) {
   const v = visit;
   if (!await ready() || v !== visit) return;
-  const saved = store.days[day] ??= { results: [], onTime: day === E.dayNumber() };
-  const run = { id: 'daily', day, seed: day, topics: lib.daily(day), results: saved.results };
+  const now = day === E.dayNumber(), saved = store.days[day] ?? { results: [], onTime: now };
+  const run = { id: 'daily', day, seed: day, now, saved, topics: lib.daily(day), results: saved.results };
   if (saved.done) ending(run, false); else { load(run.topics, 'rare'); series(run); }
 }
 
@@ -192,7 +198,7 @@ function series(run) {
   const i = run.results.length, base = run.topics[i], topic = base, pool = poolOf(run.id), aim = run.aims?.[i], aiming = run.id === 'bullseye';
   const score = E.SCORE[run.id === 'daily' ? 'rarest' : run.id];
   screen(`<section class="play">${topBar(`${i + 1} of ${run.topics.length}`, total(run.results))}
-    <div class="ask"><h1>${topic.prompt}</h1>${aiming ? scale(null, aim) : ''}${answerBox()}<button class="link" id="skip" type="button">Skip this one</button></div>${flock()}</section>`, () => run.id !== 'daily' && run.results.length > 0);   // the daily picks up where you left off
+    <div class="ask"><h1>${topic.prompt}</h1>${aiming ? scale(null, aim) : ''}${answerBox()}<button class="link" id="skip" type="button">Skip this one</button></div>${flock()}</section>`, () => run.id !== 'daily' && run.results.length > 0 && run.results.length < run.topics.length);   // the daily picks up where you left off
   const input = $('#a');
   input.focus({ preventScroll: true });
   const done = (text) => {
@@ -202,7 +208,9 @@ function series(run) {
     const gold = !aiming && pool === 'rare' ? base.golden(run.seed) : [];
     const rarity = !hit ? null : gold.includes(hit.name) ? 100 : topic.rarity(hit.rank), points = hit ? score(rarity, aim) : 0;
     run.results.push({ prompt: topic.prompt, name: hit?.name ?? null, rarity, points });
-    if (run.day) { const s = store.days[run.day]; s.results = run.results; s.done = run.results.length === run.topics.length; save(); }
+    const over = run.results.length === run.topics.length;
+    if (run.day) { store.days[run.day] = Object.assign(run.saved, { results: run.results, done: over, onTime: run.saved.onTime && run.now }); save(); }
+    if (over) run.record = finish(run.id, total(run.results));      // saved now, in case they leave before the score
     if (rarity >= E.BLACK) find(hit.name, topic.prompt);
     reveal(run, topic, hit, rarity, points, aiming ? aim : undefined, gold);
   };
@@ -276,17 +284,20 @@ function reveal(run, topic, hit, rarity, points, aim, gold) {
 }
 
 function ending(run, fresh) {
-  const score = total(run.results), record = fresh && finish(run.id, score);
+  const score = total(run.results), record = fresh && run.record, max = run.results.length * 100;   // small packs have fewer than seven prompts
   const title = run.day ? E.dayDate(run.day).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) : MODES[run.id].name;
   const blacks = run.results.filter((r) => r.rarity >= E.BLACK).length, golds = run.results.filter((r) => r.rarity === 100).length;
-  screen(`<section class="sheet"><div class="inner"><h1>${title}</h1><p class="total">${score}<small> / 700</small></p>
-    <p class="lead-in">${record ? 'Your best yet. ' : ''}${golds ? `${golds} Golden Fleece! ` : ''}${blacks ? `${blacks} black sheep found.` : score < 200 ? 'You blend right in.' : 'No black sheep this time.'}</p>
+  const verdict = run.id === 'common' ? (score >= max * .7 ? 'You know this flock well.' : score < max * .3 ? 'You wandered off on your own.' : 'The flock is still a bit of a mystery.')
+    : run.id === 'bullseye' ? (score >= max * .7 ? 'Sharp aim.' : score < max * .3 ? 'Wide of the mark.' : 'Getting closer.')
+    : `${golds ? `${golds} Golden Fleece! ` : ''}${blacks ? `${blacks} black sheep found.` : score < max * .3 ? 'You blend right in.' : 'No black sheep this time.'}`;
+  screen(`<section class="sheet"><div class="inner"><h1>${title}</h1><p class="total">${score}<small> / ${max}</small></p>
+    <p class="lead-in">${record ? 'Your best yet. ' : ''}${verdict}</p>
     <div class="pair"><button class="go" id="again" type="button">${run.day ? 'Play Rarest' : 'Play again'}</button>${run.day ? '<button class="quiet" id="copy" type="button">Copy result</button>' : ''}<a class="quiet" href="#home">All modes</a></div>
     <ol class="list">${run.results.map((r) => `<li><span>${r.prompt}</span><b>${r.name ? `${esc(r.name)} ${badge(r.rarity)}` : 'No answer'}</b><strong>${r.points}</strong></li>`).join('')}</ol></div></section>`);
   $('#again').onclick = () => { if (run.day) location.hash = 'rarest'; else start(run.id); };
   if (run.day) $('#copy').onclick = async (e) => {
     const squares = run.results.map((r) => r.rarity === null ? '❌' : E.level(r.rarity).square).join('');
-    e.target.textContent = await copy(`Black Sheep, ${title}\n${squares}\n${score}/700`) ? 'Copied' : 'Couldn’t copy';
+    e.target.textContent = await copy(`Black Sheep, ${title}\n${squares}\n${score}/${max}`) ? 'Copied' : 'Couldn’t copy';
   };
 }
 
@@ -305,7 +316,8 @@ function scoreEnd(id, score, unit, body) {
   screen(`<section class="sheet"><div class="inner"><h1>${MODES[id].name}</h1><p class="total">${score}<small> ${unit}</small></p>
     <p class="lead-in">${record ? 'Your best yet.' : store.best[id] ? `Your best is ${store.best[id]}.` : ''}</p>
     <div class="pair"><button class="go" id="again" type="button">Play again</button><a class="quiet" href="#home">All modes</a></div>${body}</div></section>`);
-  $('#again').onclick = () => start(id);
+  const shown = performance.now();                 // they may still be typing when time runs out
+  $('#again').onclick = () => { if (performance.now() - shown > 700) start(id); };
   $('#again').focus({ preventScroll: true });
 }
 
@@ -399,7 +411,7 @@ function rarer() {
       $('#next').focus({ preventScroll: true });
     };
     buttons.forEach((b) => { b.onclick = () => choose(b); });
-    listen(document, 'keydown', (e) => { if (e.key === 'ArrowLeft') choose(buttons[0]); if (e.key === 'ArrowRight') choose(buttons[1]); });
+    listen(document, 'keydown', (e) => { if ($('#dialog').open) return; if (e.key === 'ArrowLeft') choose(buttons[0]); if (e.key === 'ArrowRight') choose(buttons[1]); });
   };
   round();
 }
@@ -480,6 +492,7 @@ function route() {
   if (id === 'daily') daily(E.dayNumber()); else if (MODES[id]) intro(id); else home();
 }
 addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && homeDay && homeDay !== E.dayNumber()) home(); });
 route();
 // A link to the hash we're already on fires no hashchange (a past day opened from home, say).
 document.addEventListener('click', (e) => { if (e.target.closest('a[href^="#"]')?.hash === location.hash) route(); });

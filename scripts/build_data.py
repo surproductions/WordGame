@@ -180,6 +180,12 @@ def wikidata(name):
         yield [first] + [o for o in others.split("|") if o], int(links)
 
 
+# Datasets include things nobody wants to meet in a word game. School subjects may name hard history.
+UNWELCOME = re.compile(r"\b(nazis?|neo-nazi|anti-nazi|nazi hunter|hitler\w*|swastika|holocaust|concentration camp|rapists?|sex(ual)? (offender|predator|assistan\w+|surrogate|workers?|columnist)|child sex|terrorists?|suicide|"
+    r"dildo|vibrator|cock ?ring|\w*fuck\w*|blowjob|orgasm|porn\w*|pussy|bondage|fetish|dominatrix|erotic|nude|nudity|sexy|orgy|horny|xxx|bitch(es)?|strap-on|"
+    r"slaves?|slavers?|slave-making|slavemaker|negro ant|darkie|blackface|kaffir|retarded|dry sex)\b", re.I)
+
+
 def usable(name, cid):
     """Tidies a name from a dataset, or returns None if nobody would type it."""
     name = " ".join(re.sub(r"\(.*?\)", "", name).replace("’", "'").split()).lower()
@@ -187,6 +193,7 @@ def usable(name, cid):
     if not re.fullmatch(r"[^\W\d_](?:[^\W_]|[ '&.!?:-])*", name): return None
     if cid not in NUMBERS_OK and re.search(r"\d", name): return None
     if not re.fullmatch(r"[a-z0-9]{3,}", key(name)): return None
+    if cid != "subject" and UNWELCOME.search(name): return None
     return None if re.search(r"\b(list|lists|unidentified|unknown|types?|species) of\b|\bsp\.", name) else name
 
 

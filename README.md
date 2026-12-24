@@ -28,7 +28,7 @@ Any static host works, including GitHub Pages from the repository root.
 
 ## iOS app
 
-`ios/` wraps the same files in a small native app (iOS 17.5+). The **iOS app** workflow builds `BlackSheep-unsigned.ipa` on GitHub, opens the app in a simulator, and attaches both the IPA and screenshots to the `ios-latest` release. It runs when `ios/` changes, or by hand from the Actions tab.
+`ios/` wraps the same files in a small native app (iOS 17.5+). The **iOS app** workflow builds `BlackSheep-unsigned.ipa` on GitHub, plays the app in a simulator (`ios/UITests`), and if that passes attaches the IPA and screenshots to the `ios-latest` release. It runs when `ios/` changes, or by hand from the Actions tab.
 
 The IPA is unsigned, so an iPhone won't install it as is. Sideload it with a tool that signs it with your Apple ID, or add an Apple Developer account for TestFlight and the App Store.
 
@@ -72,6 +72,7 @@ To add a prompt, add a line to `data/source/categories.txt` (most popular answer
 - [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer: word order in `data/words.txt` (data CC BY-SA 4.0)
 - [an-array-of-english-words](https://www.npmjs.com/package/an-array-of-english-words): dictionary (MIT)
 - [Wikidata](https://www.wikidata.org): most topic answers (CC0)
+- [Figtree](https://github.com/erikdkennedy/figtree) by Erik Kennedy: the typeface (OFL, see `fonts/LICENSE.txt`)
 - [WordNet](https://wordnet.princeton.edu) by Princeton University: more answers and words (WordNet licence)
 - [corpora](https://www.npmjs.com/package/corpora): extra category answers (CC0)
 - [world-countries](https://www.npmjs.com/package/world-countries): countries and capitals (ODbL)

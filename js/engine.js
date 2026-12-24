@@ -42,6 +42,8 @@ export class Words {
     this.rank = new Map(this.list.map((w, i) => [w, i]));
   }
   has(w) { return this.rank.has(w); }
+  /** A word most people know, so it was probably meant and not a slip. */
+  known(w) { return this.rank.get(w) < 40000; }
   /** 0 for an everyday word, 100 for one hardly anybody writes. */
   rarity(w) {
     const r = this.rank.get(w);
@@ -123,14 +125,15 @@ export class Topic {
     if (this.index.has(k)) return hit(this.index.get(k), false);
     if (this.single) return null;
     for (const f of forms(k)) if (this.index.has(f)) return hit(this.index.get(f), false);
-    if (k.length < 5 || this.dictionary?.has(k)) return null;   // a real word is a wrong answer, not a typo
+    if (k.length < 5 || this.dictionary?.known(k)) return null;   // a real word is a wrong answer, not a typo
     const max = k.length >= 9 ? 2 : 1;
-    let best = null, d = max + 1;
+    let best = null, d = max + 1, dropped = false;
     for (const [other, rank] of this.index) {
       if (other.length < (rank < 150 ? 4 : 7)) continue;             // obscure names need a closer match
       const e = distance(k, other, rank < 150 ? max : 1);
       if (rank >= 150 && e > 1) continue;
-      if (e < d || (e === d && best !== null && rank < best)) { d = e; best = rank; }
+      const longer = other.length > k.length;                        // a missed letter is the likeliest slip
+      if (e < d || (e === d && e <= max && (longer > dropped || (longer === dropped && rank < best)))) { d = e; best = rank; dropped = longer; }
     }
     return best === null ? null : hit(best, true);
   }
@@ -154,19 +157,20 @@ export class Topic {
 
   /**
    * The same topic re-ranked by real answers. Our estimate counts as PRIOR
-   * imaginary players, so it fades as real ones arrive, and the first person to
-   * say something barely moves it.
+   * imaginary players, so it fades as real ones arrive. One or two people saying
+   * something rare could be chance, so small counts are played down.
    */
   withCounts(counts, total) {
     const mass = this.names.map((_, i) => PRIOR * curve(i) / this.weight);
     for (const [answer, n] of counts) {
       const i = this.index.get(answer);
-      if (i !== undefined) mass[i] += n - 0.75;
+      if (i !== undefined) mass[i] += n * n / (n + 30);
     }
+    const all = mass.reduce((a, b) => a + b, 0);
     const order = [...mass.keys()].sort((a, b) => mass[b] - mass[a] || a - b);
     const t = new Topic({ ...this, spellings: undefined, names: order.map((i) => this.names[i]), hidden: order.flatMap((i, r) => this.hidden.has(i) ? [r] : []) });
     t.votes = total;
-    t.shares = order.map((i) => 100 * mass[i] / (PRIOR + total));
+    t.shares = order.map((i) => 100 * mass[i] / all);
     return t;
   }
 
@@ -221,7 +225,11 @@ export class Library {
   daily(day) {
     const deal = (count, per, salt) => {
       const out = [], perDeck = Math.floor(count / per), deck = Math.floor(day / perDeck);
-      const order = shuffle([...Array(count).keys()], rng(`${salt}-${deck}`));
+      const cards = (n) => shuffle([...Array(count).keys()], rng(`${salt}-${n}`)), order = cards(deck);
+      if (deck) {                          // a new deck can't open with yesterday's prompts
+        const last = cards(deck - 1).slice((perDeck - 1) * per, perDeck * per);
+        for (let i = 0, j = per; i < per; i++) if (last.includes(order[i])) { while (last.includes(order[j])) j++; [order[i], order[j]] = [order[j], order[i]]; j++; }
+      }
       for (let i = 0; i < per; i++) out.push(order[(day % perDeck) * per + i]);
       return out;
     };
@@ -287,7 +295,8 @@ export function pair(topic, streak, rand) {
     const ratio = (Math.max(a, b) + 1) / (Math.min(a, b) + 1);
     if (ratio >= gap && ratio <= gap * 5) return [a, b];
   }
-  return [0, Math.min(topic.size - 1, 30)];
+  const seen = topic.top(31);
+  return [seen[0], seen.at(-1)];
 }
 
 /** Party round: rarer is better, and matching somebody scores nothing for either. */

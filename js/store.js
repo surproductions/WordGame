@@ -1,8 +1,12 @@
 // Everything saved lives in this browser only.
 const KEY = 'black-sheep';
-const blank = { seconds: 25, sound: true, share: true, player: null, group: 'Everything', best: {}, plays: {}, recent: [], finds: [], days: {}, names: ['', ''] };
+const blank = { seconds: 25, sound: true, share: true, player: null, group: 'Everything', best: {}, plays: {}, recent: [], finds: [], outbox: [], days: {}, names: ['', ''] };
 let data = structuredClone(blank);
-try { data = { ...data, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* private mode: play on without saving */ }
+const kind = (v) => Array.isArray(v) ? 'array' : v === null ? 'string' : typeof v;      // player is the only null
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY) || '{}') ?? {};
+  for (const k in blank) if (k in saved && kind(saved[k]) === kind(blank[k]) && (saved[k] !== null || blank[k] === null)) data[k] = saved[k];   // skip anything damaged
+} catch { /* private mode: play on without saving */ }
 
 export const store = data;
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* same */ } }

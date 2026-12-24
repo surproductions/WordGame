@@ -23,20 +23,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -quiet
           mkdir Payload && cp -R build/Build/Products/Release-iphoneos/BlackSheep.app Payload/
           zip -qry BlackSheep-unsigned.ipa Payload
-      - name: Run it in a simulator
+      - name: Play it in a simulator
+        shell: bash        # so a failed test isn't hidden by tee
         run: |
-          xcodebuild -project ios/BlackSheep.xcodeproj -scheme BlackSheep -configuration Release \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,v in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in v if d['name'].startswith('iPhone')][-1])")
+          mkdir -p /tmp/shots
           xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b
-          xcrun simctl install "$id" build/Build/Products/Release-iphonesimulator/BlackSheep.app
-          for s in home daily; do
-            xcrun simctl launch --terminate-running-process "$id" com.surproductions.blacksheep -start $s
-            sleep 20
-            xcrun simctl io "$id" screenshot simulator-$s.png
-          done
+          xcodebuild test -project ios/BlackSheep.xcodeproj -scheme BlackSheep -destination "id=$id" \
+            -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tee /tmp/shots/test-log.txt
       - name: Attach to the release
         run: |
           gh release view ios-latest >/dev/null 2>&1 || gh release create ios-latest --prerelease --target "$GITHUB_SHA" \
             --title "Black Sheep for iPhone" --notes "Unsigned build for iOS 17.5 or later. Sideload it with a tool that signs it with your Apple ID, such as AltStore or Sideloadly."
-          gh release upload ios-latest BlackSheep-unsigned.ipa simulator-*.png --clobber
+          gh release upload ios-latest BlackSheep-unsigned.ipa --clobber
+      - name: Attach the simulator screenshots, and the log if a test failed
+        if: always()
+        run: |
+          [ "${{ job.status }}" = success ] && rm -f /tmp/shots/test-log.txt
+          gh release upload ios-latest /tmp/shots/* --clobber

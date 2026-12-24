@@ -18,14 +18,14 @@ targets:
           out="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web"
           rm -rf "$out" && mkdir -p "$out/data"
           cd "$SRCROOT/.."
-          cp -R index.html css js "$out/"
+          cp -R index.html css js fonts "$out/"
           cp data/categories.json data/words.txt "$out/data/"
     info:
       path: Info.plist
       properties:
         CFBundleDisplayName: Black Sheep
-        CFBundleShortVersionString: "1.3"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: "1.4"
+        CFBundleVersion: "5"
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -37,3 +37,18 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
         ENABLE_USER_SCRIPT_SANDBOXING: false
+    scheme:
+      testTargets: [BlackSheepUITests]
+  BlackSheepUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.5"
+    sources: [UITests]
+    dependencies:
+      - target: BlackSheep
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.blacksheep.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: BlackSheep
+        SWIFT_VERSION: "5.0"
