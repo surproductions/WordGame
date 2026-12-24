@@ -179,3 +179,17 @@ nav button{padding:0 7px;font-size:14px}.brand{font-size:0;gap:0}
 .board div{padding:4px 10px;gap:8px;font-size:15px}.answer .go{padding:0 18px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:600px){.levels li{grid-template-columns:auto 1fr;gap:4px 10px}.levels li span:last-child{grid-column:1/-1}}
+.badge.known{background:#f7e8a0}.badge.unusual{background:#8fdcb9}.badge.beyond{background:#a5b4f5}.badge.wanderer{background:#7a3fc0;color:#fff}.list .badge.wanderer{color:#fff}
+.ladder{grid-column:1/-1;border-top:1px solid var(--line,#8884);padding-top:14px}.ladder h2 small,.ladder h3 small{font-weight:500;color:var(--soft);font-size:15px}
+.ladder section{padding:10px 0;display:grid;grid-template-columns:180px minmax(0,1fr);gap:8px 16px;align-items:start}.ladder section+section{border-top:1px solid #8883}
+.ladder h3{display:grid;gap:5px;justify-items:start;margin:0;font:inherit}
+.ladder ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 8px;font-size:16px;line-height:1.35}
+.ladder li{padding:3px 10px;border-radius:8px;background:light-dark(#8881,#fff1);overflow-wrap:anywhere;min-width:0}.ladder .mine{background:var(--tag);color:#1c1a24;font-weight:800}
+.ladder li:has(button){background:none;padding:0}.ladder button{font:700 15px/1.35 Figtree,system-ui,sans-serif;color:inherit;background:none;border:0;padding:4px 8px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+@media(max-width:600px){.ladder section{grid-template-columns:minmax(0,1fr)}.ladder h3{display:flex;align-items:center;gap:10px}.result .row{order:3;z-index:2}.ladder{order:2}.ladder button{padding:9px 8px}}
+/* The box and its button are the same height, with nothing drawn outside either. */
+.answer{gap:14px;align-items:stretch}.answer input,.answer .go{height:58px;min-height:0;margin:0;box-sizing:border-box}
+.answer input{min-width:0}.answer input:focus-visible{outline:none;border-color:var(--tag)}
+.answer .go{flex:none;box-shadow:inset 0 -4px 0 #b83f0c;padding-bottom:4px}.answer .go:active{transform:none;box-shadow:inset 0 -1px 0 #b83f0c}
+.answer .go:focus-visible{outline-offset:-6px;outline-color:var(--tag-ink)}
+.ladder ul{align-items:center}

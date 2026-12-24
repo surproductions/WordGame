@@ -89,10 +89,22 @@ test('levels run from Flock Favourite to Golden Fleece', () => {
   assert.equal(E.level(100).name, 'Golden Fleece');
   for (const t of lib.topics) {
     const reached = new Set(Array.from({ length: t.size }, (_, r) => E.level(t.rarity(r)).id));
-    assert.equal(reached.size, 7, `${t.id} reaches ${[...reached]}`);
+    assert.equal(reached.size, 11, `${t.id} reaches ${[...reached]}`);
     const gold = t.golden(24);
     assert.deepEqual(gold, t.golden(24));
     assert.equal(new Set(gold).size, 3);
     for (const g of gold) assert.ok(t.match(g).rank < t.head);
   }
+});
+
+test('every answer is listed once, under its level, and shares add up to 100%', () => {
+  for (const t of [...lib.topics, lib.word(0)]) {
+    const gold = t.golden(3), rows = t.byLevel(gold), all = rows.flatMap((r) => r.ranks);
+    assert.equal(all.length, t.size - t.hidden.size, t.id);
+    assert.equal(new Set(all).size, all.length);
+    assert.deepEqual(rows[0].ranks.map((r) => t.name(r)).sort(), [...gold].sort());
+    let sum = 0; for (let i = 0; i < t.size; i++) sum += t.share(i);
+    assert.ok(Math.abs(sum - 100) < 1e-6, `${t.id} ${sum}`);
+  }
+  assert.deepEqual([14.2, 3.21, 0.054, 0.001].map(E.percent), ['14%', '3.2%', '0.05%', 'under 0.01%']);
 });

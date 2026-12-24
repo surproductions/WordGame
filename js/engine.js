@@ -101,9 +101,8 @@ export class Topic {
     Object.assign(this, { id, group, prompt, names, depth, head, dictionary, single });
     this.hidden = new Set(hidden);
     // Shares follow a long-tailed curve: a few answers take most of the flock.
-    const n = Math.min(names.length, depth + 1);
     this.weight = 0;
-    for (let i = 0; i < n; i++) this.weight += curve(i);
+    for (let i = 0; i < names.length; i++) this.weight += curve(i);
   }
   /** Every accepted spelling, built the first time it's needed: some lists run to thousands. */
   get index() {
@@ -150,7 +149,7 @@ export class Topic {
     return shuffle(pool, rng(`gold-${this.id}-${seed}`)).slice(0, 3).map((i) => this.name(i));
   }
 
-  /** Estimated number of people in every 100 who would say it. */
+  /** Estimated percentage of people who would say it. */
   share(rank) { return this.shares ? this.shares[rank] : 100 * curve(rank) / this.weight; }
 
   /**
@@ -175,6 +174,13 @@ export class Topic {
     const out = [];
     for (let i = 0; i < this.size && out.length < n; i++) if (!this.hidden.has(i)) out.push(i);
     return out;
+  }
+
+  /** Every answer sorted into its rarity level, best level first and best-known answer first. */
+  byLevel(gold = []) {
+    const found = new Map(LEVELS.map((l) => [l, []]));
+    for (let i = 0; i < this.size; i++) if (!this.hidden.has(i)) found.get(level(gold.includes(this.name(i)) ? 100 : this.rarity(i))).push(i);
+    return [...found].filter(([, ranks]) => ranks.length).map(([l, ranks]) => ({ level: l, ranks }));
   }
 
   /** A few good answers from the given stretch of the rarity scale. */
@@ -246,15 +252,21 @@ export class Library {
 /** Rarity levels, best first. `at` is the lowest rarity that reaches the level. */
 export const LEVELS = [
   { id: 'gold', name: 'Golden Fleece', at: 100, square: '🌟', about: 'One of three hidden answers per prompt' },
-  { id: 'black', name: 'Black Sheep', at: 88, square: '⬛', about: 'Hardly anyone would say it' },
-  { id: 'stray', name: 'Stray', at: 75, square: '🟪', about: 'Wandered well away from the flock' },
-  { id: 'rare', name: 'Rare', at: 62, square: '🟦', about: 'A good, unusual answer' },
-  { id: 'uncommon', name: 'Uncommon', at: 48, square: '🟩', about: 'Not the first thing most people say' },
-  { id: 'familiar', name: 'Familiar', at: 33, square: '🟨', about: 'Plenty of others said it' },
+  { id: 'black', name: 'Black Sheep', at: 95, square: '⬛', about: 'Hardly anyone would say it' },
+  { id: 'wanderer', name: 'Lone Wanderer', at: 89, square: '🟪', about: 'Out on the hills by yourself' },
+  { id: 'stray', name: 'Stray', at: 82, square: '🟣', about: 'Wandered well away from the flock' },
+  { id: 'beyond', name: 'Over the Fence', at: 74, square: '🟦', about: 'Somewhere most people never look' },
+  { id: 'rare', name: 'Rare', at: 66, square: '🔵', about: 'A good, unusual answer' },
+  { id: 'unusual', name: 'Unusual', at: 58, square: '🟩', about: 'A few others thought of it' },
+  { id: 'uncommon', name: 'Uncommon', at: 48, square: '🟢', about: 'Not the first thing most people say' },
+  { id: 'familiar', name: 'Familiar', at: 38, square: '🟨', about: 'Plenty of others said it' },
+  { id: 'known', name: 'Well Known', at: 28, square: '🟡', about: 'It comes to mind quickly' },
   { id: 'common', name: 'Common', at: 15, square: '🟧', about: 'One of the usual answers' },
   { id: 'flock', name: 'Flock Favourite', at: 0, square: '⬜', about: 'What everybody says' },
 ];
-export const BLACK = 88;
+export const BLACK = 95;
+/** 14%, 3.2%, 0.05%: enough digits to tell rare answers apart. */
+export const percent = (share) => share >= 9.95 ? `${Math.round(share)}%` : share >= 0.995 ? `${share.toFixed(1)}%` : share >= 0.01 ? `${share.toFixed(2)}%` : 'under 0.01%';
 export const level = (rarity) => LEVELS.find((l) => rarity >= l.at);
 
 export const SCORE = {

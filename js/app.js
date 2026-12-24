@@ -200,27 +200,57 @@ function series(run) {
   };
 }
 
-const people = (share) => { const n = Math.round(share); return n < 1 ? 'Fewer than 1 in 100 would say it' : `About ${n} in 100 would say it`; };
+const people = (share) => `${share < 0.01 ? 'Under 0.01%' : `About ${E.percent(share)}`} of people would say it`;
 
 function bars(topic, mine) {
   const top = topic.top(5), most = topic.share(top[0]);
-  const row = (r) => `<div class="${r === mine ? 'mine' : ''}" style="--w:${Math.max(3, 100 * topic.share(r) / most)}%"><span>${esc(topic.name(r))}</span><span>${topic.share(r) < 1 ? 'under 1' : Math.round(topic.share(r))}</span></div>`;
+  const row = (r) => `<div class="${r === mine ? 'mine' : ''}" style="--w:${Math.max(3, 100 * topic.share(r) / most)}%"><span>${esc(topic.name(r))}</span><span>${E.percent(topic.share(r))}</span></div>`;
   return `<div class="bars">${top.map(row).join('')}${mine != null && !top.includes(mine) ? row(mine) : ''}</div>`;
 }
 
 const source = (topic) => topic.votes ? `Based on ${topic.votes.toLocaleString()} player ${topic.votes === 1 ? 'answer' : 'answers'}${topic.votes < 1000 ? ' and our starting estimate' : ''}.`
   : status.reachable ? 'Our estimate. No player answers here yet.' : 'Our estimate, not a player count.';
 
+const FEW = 8, MORE = 60;
+const word = (topic, r, mine) => `<li${topic.name(r) === mine ? ' class="mine"' : ''}>${esc(topic.name(r))}</li>`;
+
+/** Every level for this prompt, with the words that belong to it. */
+function ladder(topic, gold, mine) {
+  const rows = topic.byLevel(gold).map(({ level: l, ranks }, i) => {
+    const few = ranks.slice(0, FEW), own = ranks.find((r) => topic.name(r) === mine);
+    if (own !== undefined && !few.includes(own)) few.unshift(own);
+    const shares = ranks.map((r) => topic.share(r)), hi = E.percent(Math.max(...shares)), lo = E.percent(Math.min(...shares));
+    const left = ranks.length - few.length;
+    return `<section${own !== undefined ? ' class="here"' : ''}><h3><span class="badge ${l.id}">${l.name}</span><small>${hi === lo ? hi : lo.startsWith('under') ? `${hi} or less` : `${lo} to ${hi}`}</small></h3>
+      <ul>${few.map((r) => word(topic, r, mine)).join('')}${left ? `<li><button type="button" data-level="${i}">+${left.toLocaleString()} more</button></li>` : ''}</ul></section>`;
+  }).join('');
+  return `<div class="ladder"><h2>Answers by rarity <small>and how many people say each one</small></h2>${rows}</div>`;
+}
+
+/** Makes the “more” buttons add the next batch of words. */
+function climb(topic, gold) {
+  const levels = topic.byLevel(gold);
+  $('.ladder').onclick = (e) => {
+    const b = e.target.closest('[data-level]');
+    if (!b) return;
+    const list = b.closest('ul'), shown = new Set([...list.querySelectorAll('li:not(:has(button))')].map((li) => li.textContent));
+    const rest = levels[+b.dataset.level].ranks.filter((r) => !shown.has(topic.name(r)));
+    b.parentElement.insertAdjacentHTML('beforebegin', rest.slice(0, MORE).map((r) => word(topic, r)).join(''));
+    if (rest.length > MORE) b.textContent = `+${(rest.length - MORE).toLocaleString()} more`; else b.parentElement.remove();
+  };
+}
+
 function reveal(run, topic, hit, rarity, points, aim, gold) {
   const last = run.results.length === run.topics.length;
-  const rare = topic.examples(75, 97, 4, Math.random, hit?.rank).map((r) => esc(topic.name(r))).join(', ');
   document.activeElement?.blur();
   $('.top output').textContent = total(run.results);
   $('.ask').outerHTML = `<div class="result"><div><p>${topic.prompt}</p><h1>${hit ? esc(hit.name) : 'No answer'}</h1>
       <p class="pts">+${points} ${hit ? badge(rarity) : ''}</p>
       <p>${hit ? people(topic.share(hit.rank)) : 'Nothing said, nothing scored'}${hit?.typo ? '. We fixed your spelling' : ''}.</p>${scale(rarity, aim)}</div>
-    <div><h2>Out of 100 people</h2>${bars(topic, hit?.rank)}<p class="also">Rarer ideas: ${rare}</p>${gold.length ? `<p class="also"><b>Golden Fleece:</b> ${gold.map(esc).join(', ')}</p>` : ''}<p class="also source">${source(topic)}</p></div>
-    <div class="row"><button class="go" id="next" type="button">${last ? 'See your score' : 'Next prompt'}</button></div></div>`;
+    <div><h2>Top answers</h2>${bars(topic, hit?.rank)}<p class="also source">${source(topic)}</p></div>
+    <div class="row"><button class="go" id="next" type="button">${last ? 'See your score' : 'Next prompt'}</button></div>
+    ${ladder(topic, gold, hit?.name)}</div>`;
+  climb(topic, gold);
   if (hit) gather(Math.round(topic.share(hit.rank)), hit.name, rarity >= E.BLACK, rarity === 100);
   play(rarity >= E.BLACK ? 'baa' : points >= 50 ? 'good' : 'poor');
   say(`${hit ? hit.name : 'No answer'}, ${points} points`);
@@ -344,7 +374,7 @@ function rarer() {
       if (b.disabled) return;
       const ok = +b.dataset.r === rare;
       if (ok) right++; else lives--;
-      buttons.forEach((x) => { x.disabled = true; const r = +x.dataset.r; if (r === rare) x.classList.add('right'); $('small', x).textContent = people(topic.share(r)).replace(' would say it', ''); });
+      buttons.forEach((x) => { x.disabled = true; const r = +x.dataset.r; if (r === rare) x.classList.add('right'); $('small', x).textContent = people(topic.share(r)).replace(' of people would say it', ''); });
       gather(Math.round(topic.share(rare)), topic.name(rare), true);
       play(ok ? 'good' : 'wrong'); say(ok ? 'Right' : 'Wrong');
       $('#score').textContent = right; $('.top>span').textContent = `${lives} ${lives === 1 ? 'life' : 'lives'} left`;
@@ -404,8 +434,8 @@ function dialog(title, body) {
   $('#d-title').textContent = title; $('#d-body').innerHTML = body; $('#d-body').onclick = null;
   $('#dialog').showModal(); $('#dialog').scrollTop = 0;
 }
-$('#b-how').onclick = () => dialog('How to play', `<p>You get a prompt, such as “Name a fruit”. Type one thing that fits. Then 100 sheep show how many people would have said the same.</p>
-  <ul><li>In most modes, rarer is better. The obvious answer scores 0 and a Black Sheep scores 88 or more.</li><li>A wrong answer costs nothing but time, so try again.</li><li>Plurals, spacing and small typos are forgiven.</li><li>If the clock runs out, whatever you’ve typed counts.</li></ul>
+$('#b-how').onclick = () => dialog('How to play', `<p>You get a prompt, such as “Name a fruit”. Type one thing that fits. Then you see what percentage of people would have said the same, and every level with the answers in it.</p>
+  <ul><li>In most modes, rarer is better. The obvious answer scores 0 and a Black Sheep scores 95 or more.</li><li>A wrong answer costs nothing but time, so try again.</li><li>Plurals, spacing and small typos are forgiven.</li><li>If the clock runs out, whatever you’ve typed counts.</li></ul>
   <h3>Rarity levels</h3><ul class="levels">${E.LEVELS.map((l) => `<li><span class="badge ${l.id}">${l.name}</span><span>${l.at === 100 ? 100 : `${l.at}+`}</span><span>${l.about}</span></li>`).join('')}</ul>
   <h3>Where the numbers come from</h3><p>Every prompt starts with our estimate: common answers ranked by hand, the rest by how often they appear in written English. As people play, their answers take over. Your first answer to each prompt is counted once for Rarest and the daily, and once for Most common.</p><p>Answers are saved with a random ID, never your name. We also note answers the game turned down, so missing ones can be added. You can turn all of this off in Settings.</p>
   <h3>Modes</h3><ul>${Object.values(MODES).map((m) => `<li><b>${m.name}.</b> ${m.tag}</li>`).join('')}</ul>`);

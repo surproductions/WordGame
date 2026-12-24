@@ -1,6 +1,6 @@
 # Black Sheep
 
-A word game about thinking what nobody else is thinking. You get a prompt, name one thing that fits, and a flock of 100 sheep shows how many people would have said the same.
+A word game about thinking what nobody else is thinking. You get a prompt, name one thing that fits, and see what percentage of people would have said the same. Every answer falls into one of twelve rarity levels.
 
 ## Modes
 
