@@ -40,8 +40,11 @@ final class PlayTests: XCTestCase {
         tap("Skip this one")
         see("Answers by rarity")
         shot("results")
-        app.swipeUp()
+        for _ in 0..<5 { app.swipeUp() }
+        sleep(1)
         shot("results-lower")
+        let quit = app.webViews.buttons["Quit"].firstMatch.frame
+        XCTAssertTrue(quit.minY > 0 && quit.maxY < 150, "Quit scrolled away: \(quit)")
         tap("Quit")
         see("Quit this game?")
         shot("quit")
@@ -54,6 +57,7 @@ final class PlayTests: XCTestCase {
 
     func testPassThePhone() {
         open("party")
+        see("playing?")
         shot("party")
         tap("Start")
         tap("I’m Player 1")
@@ -76,7 +80,9 @@ final class PlayTests: XCTestCase {
         XCTAssertTrue(app.webViews.buttons["Quit"].waitForExistence(timeout: 20) || app.webViews.buttons["Home"].exists)
         tap("Settings")
         see("Time for each prompt")
+        sleep(1)
         shot("settings")
+        XCTAssertFalse(app.buttons["No limit"].exists, "the time menu opened by itself")
         tap("Close")
     }
 }

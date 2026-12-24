@@ -11,8 +11,8 @@
 --head:Figtree,system-ui,sans-serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
-body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+html{height:100%}
+body{min-height:100%;margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
 h1,h2,h3{font-family:var(--head);font-weight:800;line-height:1.12;letter-spacing:-.02em;margin:0;text-wrap:balance}
 p{margin:0}
 button,input,select{font:inherit;color:inherit}
@@ -161,7 +161,7 @@ legend{font-weight:600;padding:0;margin:0 auto 10px}
 dialog{border:0;border-radius:22px;background:var(--card);color:var(--ink);padding:24px;width:min(100% - 32px,560px);max-height:86dvh;overflow:auto}
 dialog::backdrop{background:#0f1a1ab3}
 dialog form{display:grid;gap:16px}[hidden]{display:none!important}
-dialog h2{font-size:30px}
+dialog h2{font-size:30px}dialog h2:focus{outline:none}
 #d-body{display:grid;gap:14px}#d-body ul{margin:0;padding-left:20px;display:grid;gap:6px}
 #d-body h3{font:800 17px/1.3 Figtree,system-ui,sans-serif}
 #d-body .list{padding:0}
