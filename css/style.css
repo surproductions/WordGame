@@ -131,7 +131,7 @@ legend{font-weight:600;padding:0;margin:0 auto 10px}
 .bars div{display:grid;grid-template-columns:minmax(0,1fr) auto;position:relative;padding:4px 10px;border-radius:8px;overflow:hidden;isolation:isolate}
 .bars div::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:light-dark(#cbe7b4,#2f5c46);z-index:-1;border-radius:8px}
 .bars .mine{font-weight:800}.bars .mine::before{background:var(--tag);opacity:.55}
-.also{font-size:15px;margin-top:10px}
+.also{font-size:15px;margin-top:10px}.source{color:var(--soft)}
 
 .board{display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:column;grid-template-rows:repeat(5,auto);gap:6px;width:100%;text-align:left}
 .board div{display:flex;gap:12px;align-items:center;min-height:44px;padding:4px 14px;border-radius:12px;background:light-dark(#ffffff8c,#0000003d);font-weight:600}

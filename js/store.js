@@ -1,6 +1,6 @@
 // Everything saved lives in this browser only.
 const KEY = 'black-sheep';
-const blank = { seconds: 25, sound: true, group: 'Everything', best: {}, plays: {}, recent: [], finds: [], days: {}, names: ['', ''] };
+const blank = { seconds: 25, sound: true, share: true, player: null, group: 'Everything', best: {}, plays: {}, recent: [], finds: [], days: {}, names: ['', ''] };
 let data = structuredClone(blank);
 try { data = { ...data, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* private mode: play on without saving */ }
 

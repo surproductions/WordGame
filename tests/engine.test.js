@@ -65,3 +65,21 @@ test('pairs are always two different, visible answers', () => {
     assert.notEqual(a, b); assert.ok(!t.hidden.has(a) && !t.hidden.has(b));
   }
 });
+test('real answers take over from the estimate', () => {
+  const t = topic('farm'), goat = t.match('goat').rank;
+  const few = t.withCounts(new Map([['guineafowl', 1]]), 1);
+  assert.ok(few.rarity(few.match('guinea fowl').rank) >= t.rarity(t.match('guinea fowl').rank) - 6, 'one vote barely matters');
+  const many = t.withCounts(new Map([['goat', 900], ['cow', 100], ['notananimal', 5]]), 1005);
+  assert.ok(goat > 0);
+  assert.equal(many.name(0), 'goat');
+  assert.equal(many.match('goats').rank, 0);
+  assert.equal(many.match('bull').name, 'cow');
+  assert.ok(many.share(0) > 70 && many.share(0) < 80);
+  assert.equal(many.votes, 1005);
+  const body = topic('body'), moved = body.withCounts(new Map([['shin', 500]]), 500);
+  assert.deepEqual([...moved.hidden].map((r) => moved.name(r)).sort(), [...body.hidden].map((r) => body.name(r)).sort());
+});
+test('the database knows every topic', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/20261224000000_answers.sql', import.meta.url), 'utf8');
+  for (const t of [...lib.topics, ...lib.rules.map((_, i) => lib.word(i))]) assert.ok(sql.includes(`('${t.id}')`), t.id);
+});

@@ -26,9 +26,25 @@ npm test
 
 Any static host works, including GitHub Pages from the repository root.
 
+## iOS app
+
+`ios/` wraps the same files in a small native app (iOS 17.5+). The **iOS app** workflow builds `BlackSheep-unsigned.ipa` on GitHub and opens it in a simulator. It runs when `ios/` changes, or by hand from the Actions tab.
+
+The IPA is unsigned, so an iPhone won't install it as is. Sideload it with a tool that signs it with your Apple ID, or add an Apple Developer account for TestFlight and the App Store.
+
 ## Where popularity comes from
 
-The numbers are **estimates, not real player counts**. Common answers in `data/source/categories.txt` are ranked by hand. Obscure answers and all word prompts are ordered by how often they appear in written English. To use real counts, replace `rarity()` and `share()` on `Topic` in `js/engine.js`.
+Each prompt starts with an **estimate**, which counts as 200 imaginary players, so real answers take over as they arrive. Each result says how many real answers it's based on.
+
+For the estimate, common answers in `data/source/categories.txt` are ranked by hand. Obscure answers and all word prompts are ordered by how often they appear in written English.
+
+Real answers live in Supabase (`supabase/migrations`, client in `js/live.js`):
+
+- The tables are private. The public key in `js/live.js` can only call `record_answer` and `answer_counts`.
+- Each player's first answer per prompt counts, once for Rarest and the daily, and once for Most common. Bullseye, Pass the phone and the other modes read counts but don't add to them.
+- Stored per answer: a random player ID, the prompt, the answer and the time. For rate limiting (400 answers an hour), a salted hash of the IP address is kept for a couple of hours after the next play.
+- Nothing is recorded from localhost. If the database is unreachable, the game uses its estimates.
+- Player IDs are made in the browser, so a determined cheat can still skew counts within the rate limit.
 
 To add a prompt, add a line to `data/source/categories.txt` (most popular answer first), put its id in `GROUPS` in `scripts/build_data.py`, and run that script. Its header lists the setup.
 
@@ -36,6 +52,7 @@ To add a prompt, add a line to `data/source/categories.txt` (most popular answer
 
 - `js/engine.js`: matching, scoring, daily prompts. No DOM, covered by `tests/`
 - `js/app.js`: screens and modes
+- `js/live.js`: real answer counts
 - `js/meadow.js`, `js/sound.js`, `js/store.js`: the flock, sounds, saved progress (this browser only)
 
 ## Data credits

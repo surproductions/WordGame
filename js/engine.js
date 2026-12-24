@@ -133,7 +133,25 @@ export class Topic {
   rarity(rank) { return clamp(Math.round(100 * Math.log(rank + 1) / Math.log(this.depth + 1))); }
 
   /** Estimated number of people in every 100 who would say it. */
-  share(rank) { return 100 * curve(rank) / this.weight; }
+  share(rank) { return this.shares ? this.shares[rank] : 100 * curve(rank) / this.weight; }
+
+  /**
+   * The same topic re-ranked by real answers. Our estimate counts as PRIOR
+   * imaginary players, so it fades as real ones arrive, and the first person to
+   * say something barely moves it.
+   */
+  withCounts(counts, total) {
+    const mass = this.names.map((_, i) => PRIOR * curve(i) / this.weight);
+    for (const [answer, n] of counts) {
+      const i = this.index.get(answer);
+      if (i !== undefined) mass[i] += n - 0.75;
+    }
+    const order = [...mass.keys()].sort((a, b) => mass[b] - mass[a] || a - b);
+    const t = new Topic({ ...this, names: order.map((i) => this.names[i]), hidden: order.flatMap((i, r) => this.hidden.has(i) ? [r] : []) });
+    t.votes = total;
+    t.shares = order.map((i) => 100 * mass[i] / (PRIOR + total));
+    return t;
+  }
 
   top(n) {
     const out = [];
@@ -149,6 +167,7 @@ export class Topic {
     return shuffle(pool, rand).slice(0, n).sort((a, b) => a - b);
   }
 }
+const PRIOR = 200;
 const curve = (i) => (i + 1.7) ** -1.15;
 
 export function buildTopics(categories, words) {
