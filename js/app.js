@@ -48,9 +48,9 @@ const loading = (async () => {
 })().catch((e) => { loadError = e; });
 
 async function ready() {
-  if (!lib && !loadError) app.innerHTML = '<p class="wait">Rounding up the dictionary…<br><span id="bytes"></span></p>';
+  if (!lib && !loadError) screen('<p class="wait">Rounding up the dictionary…<br><span id="bytes"></span></p>');
   await loading;
-  if (loadError) app.innerHTML = '<p class="wait">The word lists didn’t load. Check your connection, then reload the page.</p>';
+  if (loadError) screen('<p class="wait">The word lists didn’t load. Check your connection, then reload the page.</p>');
   return !!lib;
 }
 
@@ -58,20 +58,36 @@ async function ready() {
 
 let cleanup = [];          // timers and listeners belonging to the screen on show
 let visit = 0;
-function screen(html) {
+let losing = null;         // during a game: says whether quitting now would lose anything
+function screen(html, stake = null) {
   cleanup.forEach((f) => f()); cleanup = [];
+  losing = stake;
+  $('#quit').hidden = false; $('#quit span').textContent = stake ? 'Quit' : 'Home';
   app.innerHTML = html;
   scrollTo(0, 0);
 }
 function listen(target, type, fn) { target.addEventListener(type, fn); cleanup.push(() => target.removeEventListener(type, fn)); }
 
+function goHome() { if (['', '#', '#home'].includes(location.hash)) route(); else location.hash = 'home'; }
+function quit() {
+  if (!losing?.()) return goHome();
+  dialog('Quit this game?', '<p>Your score so far won’t be saved.</p><div class="pair"><button class="go" id="d-quit" type="button">Quit</button><button class="quiet">Keep playing</button></div>');
+  $('#d-close').hidden = true;
+  $('#d-quit').onclick = () => { $('#dialog').close(); goHome(); };
+}
+$('#quit').onclick = quit;
+$('.brand').onclick = (e) => { e.preventDefault(); quit(); };
+
 /** A countdown you can add time to. seconds = 0 means no limit. */
 function startClock(seconds, onEnd) {
   const bar = $('.clock'), fill = $('i', bar), out = $('#left');
   if (!seconds) { bar.style.visibility = 'hidden'; out.textContent = ''; return { stop() {}, add() {} }; }
-  let end = performance.now() + seconds * 1000, full = seconds, id;
+  let end = performance.now() + seconds * 1000, full = seconds, id, last = performance.now();
   const stop = () => clearInterval(id);
   const tick = () => {
+    const now = performance.now();
+    if ($('#dialog').open) end += now - last;                        // reading the rules or settings pauses the clock
+    last = now;
     const left = Math.max(0, (end - performance.now()) / 1000);
     fill.style.transform = `scaleX(${Math.min(1, left / full)})`;
     bar.classList.toggle('low', left < 6);
@@ -92,24 +108,24 @@ function refuse(text) {
 
 function home() {
   const day = E.dayNumber(), today = store.days[day], run = streak(day);
-  const button = today?.done ? 'See today’s result' : today ? 'Finish today’s seven' : 'Play today’s seven';
+  const button = today?.done ? 'See today' : today ? 'Finish today' : 'Play today';
   const note = today?.done ? `You scored ${total(today.results)} of 700. New prompts at midnight.` : 'Seven prompts, the same for everyone.';
   screen(`<section class="hero"><div class="sun"></div><div class="cloud" style="left:8%;top:70px"></div><div class="cloud" style="left:70%;top:150px"></div>
     <h1>Black Sheep</h1><p>Say what the rest of the flock won’t.</p>
-    <div class="row"><a class="go" href="#daily" style="display:inline-flex;align-items:center;text-decoration:none">${button}</a><button class="quiet" id="past" type="button">Past days</button></div>
+    <div class="pair"><a class="go" href="#daily">${button}</a><button class="quiet" id="past" type="button">Past days</button></div>
     <p class="note">${note}${run ? ` ${run}-day streak.` : ''}</p>${heroMeadow()}</section>
-    <section class="fields" aria-label="Game modes">${Object.entries(MODES).map(([id, m]) => `<a class="field" href="#${id}" style="--f:${m.f};--a:${m.a}"><h2>${m.name}</h2><p>${m.tag}</p><small>${store.best[id] ? 'Best ' + store.best[id] : ''}</small><span class="pic">${m.pic.map((c) => sheep(c)).join('')}</span></a>`).join('')}</section>
+    <section class="fields" aria-label="Game modes"><a class="field" href="#daily" style="--f:#9fd3ee;--a:80deg"><h2>Today’s seven</h2><p>Seven prompts, the same for everyone. New ones at midnight.</p><small>${today?.done ? `You scored ${total(today.results)}` : today ? 'Started' : ''}</small><span class="pic">${['', 'black', ''].map((c) => sheep(c)).join('')}</span></a>${Object.entries(MODES).map(([id, m]) => `<a class="field" href="#${id}" style="--f:${m.f};--a:${m.a}"><h2>${m.name}</h2><p>${m.tag}</p><small>${store.best[id] ? 'Best ' + store.best[id] : ''}</small><span class="pic">${m.pic.map((c) => sheep(c)).join('')}</span></a>`).join('')}</section>
     <footer><p>Popularity starts as our estimate and shifts towards what players really say. Each result shows how many answers it’s based on.</p></footer>`);
-  $('#past').onclick = pastDays;
+  $('#quit').hidden = true; $('#past').onclick = pastDays;
 }
 
 function pastDays() {
   const day = E.dayNumber(), rows = [];
   for (let d = day; d > Math.max(0, day - 30); d--) {
     const s = store.days[d];
-    rows.push(`<button class="quiet" type="button" data-d="${d}">${E.dayDate(d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}${s?.done ? `, ${total(s.results)}` : s ? ', started' : ''}</button>`);
+    rows.push(`<button class="quiet" type="button" data-d="${d}">${E.dayDate(d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}<small>${s?.done ? `${total(s.results)} points` : s ? 'Started' : 'Not played'}</small></button>`);
   }
-  dialog('Past days', `<p>Catch up on any of the last 30. Only today’s counts towards your streak.</p><div class="chips">${rows.join('')}</div>`);
+  dialog('Past days', `<p>Catch up on any of the last 30. Only today’s counts towards your streak.</p><div class="days">${rows.join('')}</div>`);
   $('#d-body').onclick = (e) => { const b = e.target.closest('[data-d]'); if (b) { $('#dialog').close(); daily(+b.dataset.d); } };
 }
 
@@ -121,7 +137,7 @@ function intro(id) {
   const chosen = groups.includes(store.group) ? store.group : 'Everything';
   const packs = id === 'chain' ? '' : `<fieldset><legend>Pick a pack</legend><div class="chips">${groups.map((g, i) => `<label><input type="radio" name="g" id="g${i}" value="${g}" ${g === chosen ? 'checked' : ''}><span>${g}</span></label>`).join('')}</div></fieldset>`;
   screen(`<section class="sheet"><div class="inner"><h1>${m.name}</h1><p class="lead-in">${m.how}</p>${packs}
-    ${id === 'party' ? `<fieldset class="names"><legend>Who’s playing?</legend><div class="names" id="names"></div><div class="row"><button class="quiet" type="button" id="more">Add a player</button><button class="quiet" type="button" id="less">Remove one</button></div></fieldset>` : ''}
+    ${id === 'party' ? `<fieldset class="names"><legend>Who’s playing?</legend><div class="names" id="names"></div><div class="pair"><button class="quiet" type="button" id="more">Add a player</button><button class="quiet" type="button" id="less">Remove one</button></div></fieldset>` : ''}
     <button class="go" id="start" type="button">Start</button></div>${flock()}</section>`);
   if (id === 'party') {
     const draw = () => {
@@ -176,7 +192,7 @@ function series(run) {
   const i = run.results.length, base = run.topics[i], topic = base, pool = poolOf(run.id), aim = run.aims?.[i], aiming = run.id === 'bullseye';
   const score = E.SCORE[run.id === 'daily' ? 'rarest' : run.id];
   screen(`<section class="play">${topBar(`${i + 1} of ${run.topics.length}`, total(run.results))}
-    <div class="ask"><h1>${topic.prompt}</h1>${aiming ? scale(null, aim) : ''}${answerBox()}<button class="link" id="skip" type="button">Skip this one</button></div>${flock()}</section>`);
+    <div class="ask"><h1>${topic.prompt}</h1>${aiming ? scale(null, aim) : ''}${answerBox()}<button class="link" id="skip" type="button">Skip this one</button></div>${flock()}</section>`, () => run.id !== 'daily' && run.results.length > 0);   // the daily picks up where you left off
   const input = $('#a');
   input.focus({ preventScroll: true });
   const done = (text) => {
@@ -265,7 +281,7 @@ function ending(run, fresh) {
   const blacks = run.results.filter((r) => r.rarity >= E.BLACK).length, golds = run.results.filter((r) => r.rarity === 100).length;
   screen(`<section class="sheet"><div class="inner"><h1>${title}</h1><p class="total">${score}<small> / 700</small></p>
     <p class="lead-in">${record ? 'Your best yet. ' : ''}${golds ? `${golds} Golden Fleece! ` : ''}${blacks ? `${blacks} black sheep found.` : score < 200 ? 'You blend right in.' : 'No black sheep this time.'}</p>
-    <div class="row"><button class="go" id="again" type="button">${run.day ? 'Play Rarest' : 'Play again'}</button>${run.day ? '<button class="quiet" id="copy" type="button">Copy result</button>' : ''}<a class="link" href="#home" style="line-height:44px;color:inherit">All modes</a></div>
+    <div class="pair"><button class="go" id="again" type="button">${run.day ? 'Play Rarest' : 'Play again'}</button>${run.day ? '<button class="quiet" id="copy" type="button">Copy result</button>' : ''}<a class="quiet" href="#home">All modes</a></div>
     <ol class="list">${run.results.map((r) => `<li><span>${r.prompt}</span><b>${r.name ? `${esc(r.name)} ${badge(r.rarity)}` : 'No answer'}</b><strong>${r.points}</strong></li>`).join('')}</ol></div></section>`);
   $('#again').onclick = () => { if (run.day) location.hash = 'rarest'; else start(run.id); };
   if (run.day) $('#copy').onclick = async (e) => {
@@ -288,7 +304,7 @@ function scoreEnd(id, score, unit, body) {
   const record = finish(id, score);
   screen(`<section class="sheet"><div class="inner"><h1>${MODES[id].name}</h1><p class="total">${score}<small> ${unit}</small></p>
     <p class="lead-in">${record ? 'Your best yet.' : store.best[id] ? `Your best is ${store.best[id]}.` : ''}</p>
-    <div class="row"><button class="go" id="again" type="button">Play again</button><a class="link" href="#home" style="line-height:44px;color:inherit">All modes</a></div>${body}</div></section>`);
+    <div class="pair"><button class="go" id="again" type="button">Play again</button><a class="quiet" href="#home">All modes</a></div>${body}</div></section>`);
   $('#again').onclick = () => start(id);
   $('#again').focus({ preventScroll: true });
 }
@@ -301,7 +317,7 @@ async function roundup() {
   if (v !== visit) return;
   const topic = live(base, 'common');
   const top = topic.top(10), got = new Set(), others = [];
-  screen(`<section class="play">${topBar('Top ten', '0')}<div class="ask"><h1>${topic.prompt}</h1>${answerBox('Try it')}<div class="board" id="board"></div><button class="link" id="stop" type="button">Give up</button></div></section>`);
+  screen(`<section class="play">${topBar('Top ten', '0')}<div class="ask"><h1>${topic.prompt}</h1>${answerBox('Try it')}<div class="board" id="board"></div><button class="link" id="stop" type="button">Give up</button></div></section>`, () => got.size + others.length > 0);
   const draw = () => { $('#board').innerHTML = top.map((r, i) => `<div class="${got.has(r) ? 'got' : ''}"><b>${i + 1}</b><span>${got.has(r) ? esc(topic.name(r)) : ''}</span></div>`).join(''); };
   draw(); $('#a').focus({ preventScroll: true });
   const end = () => {
@@ -330,7 +346,7 @@ function chain() {
   const words = lib.words, openers = words.list.slice(200, 3000).filter((w) => w.length > 3 && w.length < 8 && /[adeghklmnoprst]$/.test(w));
   const used = [openers[Math.floor(Math.random() * openers.length)]];
   let score = 0, best = null;
-  screen(`<section class="play">${topBar('0 words', '0')}<div class="ask"><p>Next word starts with the marked letter</p><h1 class="chain" id="now"></h1>${answerBox('Add')}<p class="trail" id="trail"></p></div>${flock()}</section>`);
+  screen(`<section class="play">${topBar('0 words', '0')}<div class="ask"><p>Next word starts with the marked letter</p><h1 class="chain" id="now"></h1>${answerBox('Add')}<p class="trail" id="trail"></p></div>${flock()}</section>`, () => used.length > 1);
   const draw = () => {
     const w = used.at(-1);
     $('#now').innerHTML = `${w.slice(0, -1)}<mark>${w.at(-1)}</mark>`;
@@ -367,7 +383,7 @@ function rarer() {
     if (!queue.length) { queue = deal(12); load(queue, 'rare'); }
     const topic = live(queue.pop(), 'rare'), two = E.pair(topic, right, Math.random), rare = Math.max(...two);
     screen(`<section class="play">${topBar(`${lives} ${lives === 1 ? 'life' : 'lives'} left`, right)}<div class="ask"><p>Which would fewer people say?</p><h1>${topic.prompt}</h1>
-      <div class="duo">${two.map((r) => `<button type="button" data-r="${r}">${esc(topic.name(r))}<small></small></button>`).join('')}</div><div id="after" style="min-height:52px"></div></div>${flock()}</section>`);
+      <div class="duo">${two.map((r) => `<button type="button" data-r="${r}">${esc(topic.name(r))}<small></small></button>`).join('')}</div><div id="after" style="min-height:52px"></div></div>${flock()}</section>`, () => right > 0 || lives < 3);
     startClock(0);
     const buttons = [...document.querySelectorAll('.duo button')];
     const choose = (b) => {
@@ -394,14 +410,15 @@ function party() {
   const names = store.names.map((n, i) => n.trim() || `Player ${i + 1}`), topics = deal(5), scores = names.map(() => 0);
   load(topics, 'rare');
   let round = 0, said = [];
+  const started = () => round > 0 || said.length > 0;
   const handoff = () => {
     const who = names[said.length];
-    screen(`<section class="sheet"><div class="inner"><p>Round ${round + 1} of ${topics.length}</p><h1>Pass it to ${esc(who)}</h1><p class="lead-in">Everyone else, look away.</p><button class="go" id="go" type="button">I’m ${esc(who)}</button></div>${flock()}</section>`);
+    screen(`<section class="sheet"><div class="inner"><p>Round ${round + 1} of ${topics.length}</p><h1>Pass it to ${esc(who)}</h1><p class="lead-in">Everyone else, look away.</p><button class="go" id="go" type="button">I’m ${esc(who)}</button></div>${flock()}</section>`, started);
     $('#go').onclick = ask;
   };
   const ask = () => {
     const topic = topics[round];
-    screen(`<section class="play">${topBar(esc(names[said.length]), '')}<div class="ask"><h1>${topic.prompt}</h1>${answerBox()}<button class="link" id="skip" type="button">Skip</button></div>${flock()}</section>`);
+    screen(`<section class="play">${topBar(esc(names[said.length]), '')}<div class="ask"><h1>${topic.prompt}</h1>${answerBox()}<button class="link" id="skip" type="button">Skip</button></div>${flock()}</section>`, started);
     $('#a').focus({ preventScroll: true });
     const done = (hit) => { clock.stop(); said.push(hit); said.length < names.length ? handoff() : show(); };
     const clock = startClock(store.seconds, () => done(topic.match($('#a').value)));
@@ -420,7 +437,7 @@ function party() {
     const last = ++round === topics.length, high = Math.max(...scores), winners = names.filter((_, i) => scores[i] === high);
     screen(`<section class="sheet"><div class="inner"><p>${topic.prompt}</p><h1>${last ? (winners.length > 1 ? 'It’s a draw' : `${esc(winners[0])} wins`) : 'The answers'}</h1>
       <ol class="list">${names.map((n, i) => `<li><span>${esc(n)}, ${scores[i]} in total</span><b>${said[i] ? esc(said[i].name) : 'No answer'}${ranks[i] !== null && ranks.filter((r) => r === ranks[i]).length > 1 ? ' (matched)' : ''}</b><strong>+${points[i]}</strong></li>`).join('')}</ol>
-      <div class="row"><button class="go" id="next" type="button">${last ? 'Play again' : 'Next round'}</button>${last ? '<a class="link" href="#home" style="line-height:44px;color:inherit">All modes</a>' : ''}</div></div></section>`);
+      <div class="pair"><button class="go" id="next" type="button">${last ? 'Play again' : 'Next round'}</button>${last ? '<a class="quiet" href="#home">All modes</a>' : ''}</div></div></section>`, last ? null : started);
     play(Math.max(...points) >= E.BLACK ? 'baa' : 'good');
     said = [];
     $('#next').onclick = last ? party : handoff;
@@ -431,7 +448,7 @@ function party() {
 /* ---------- dialogs ---------- */
 
 function dialog(title, body) {
-  $('#d-title').textContent = title; $('#d-body').innerHTML = body; $('#d-body').onclick = null;
+  $('#d-title').textContent = title; $('#d-body').innerHTML = body; $('#d-body').onclick = null; $('#d-close').hidden = false;
   $('#dialog').showModal(); $('#dialog').scrollTop = 0;
 }
 $('#b-how').onclick = () => dialog('How to play', `<p>You get a prompt, such as “Name a fruit”. Type one thing that fits. Then you see what percentage of people would have said the same, and every level with the answers in it.</p>
@@ -442,7 +459,7 @@ $('#b-how').onclick = () => dialog('How to play', `<p>You get a prompt, such as 
 $('#b-stats').onclick = () => {
   const days = Object.values(store.days).filter((d) => d.done);
   const plays = Object.values(store.plays).reduce((a, b) => a + b, 0);
-  dialog('Your stats', `<div class="stat"><p><b>${plays}</b>games finished</p><p><b>${streak(E.dayNumber())}</b>day streak</p><p><b>${days.length ? Math.max(...days.map((d) => total(d.results))) : 0}</b>best daily</p></div>
+  dialog('Your stats', `<div class="stat"><p><b>${plays}</b>games</p><p><b>${streak(E.dayNumber())}</b>day streak</p><p><b>${days.length ? Math.max(...days.map((d) => total(d.results))) : 0}</b>best daily</p></div>
     <h3>Best by mode</h3>${Object.entries(MODES).some(([id]) => store.best[id]) ? `<ul class="list">${Object.entries(MODES).filter(([id]) => store.best[id]).map(([id, m]) => `<li><b>${m.name}</b><strong>${store.best[id]}</strong></li>`).join('')}</ul>` : '<p>Finish a game to set your first best.</p>'}
     <h3>Your black sheep</h3><p>${store.finds.length ? store.finds.slice(0, 60).map((f) => esc(f.name)).join(', ') : 'Answers that reach Black Sheep or better are kept here.'}</p>`);
 };
