@@ -8,7 +8,10 @@ final class PlayTests: XCTestCase {
     var iPad: Bool { device == "ipad" }
 
     override func setUp() { continueAfterFailure = false }
-    override func tearDown() { XCUIDevice.shared.orientation = .portrait }
+    override func tearDown() {
+        if (testRun?.failureCount ?? 0) > 0 { shot("failed-" + name.filter { $0.isLetter }) }
+        XCUIDevice.shared.orientation = .portrait
+    }
 
     func open(_ start: String) {
         app = XCUIApplication()
@@ -117,8 +120,11 @@ final class PlayTests: XCTestCase {
         tap("Start")
         see("Which would fewer people say?")
         shot("pair")
-        app.webViews.buttons.element(boundBy: app.webViews.buttons.count - 1).tap()
-        XCTAssertTrue(app.webViews.buttons["Next pair"].waitForExistence(timeout: 10))
+        let menu = ["Quit", "Home", "How to play", "Stats", "Settings"]
+        let words = app.webViews.buttons.matching(NSPredicate(format: "NOT (label IN %@)", menu)).allElementsBoundByIndex
+        XCTAssertEqual(words.count, 2, "\(words.map(\.label))")
+        words[1].tap()
+        XCTAssertTrue(app.webViews.buttons["Next pair"].firstMatch.waitForExistence(timeout: 20), app.webViews.firstMatch.debugDescription)
         sleep(1)
         shot("pair-answered")
     }
@@ -162,9 +168,16 @@ final class PlayTests: XCTestCase {
         keyboard()
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
+        type("zzqqzzqq\n")
+        see("on the list")
+        sleep(1)
         shot("sideways")
-        let box = app.webViews.textFields.firstMatch
-        XCTAssertTrue(box.exists && box.frame.maxY < app.keyboards.firstMatch.frame.minY, "the box is behind the keyboard")
+        // The bar with cut and paste on it sits on top of the keys and isn't part of the keyboard's frame.
+        let keys = app.keyboards.firstMatch.frame.minY - 55
+        let box = app.webViews.textFields.firstMatch.frame
+        let message = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'on the list'")).firstMatch.frame
+        XCTAssertLessThan(box.maxY, keys, "the box is behind the keyboard")
+        XCTAssertLessThan(message.maxY, keys, "the message is behind the keyboard")
         tap("Skip this one")
         see("Answers by rarity")
         shot("sideways-results")

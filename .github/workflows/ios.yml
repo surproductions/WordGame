@@ -7,9 +7,11 @@ permissions:
   contents: write        # to attach the IPA to the ios-latest release
 concurrency: ios
 jobs:
-  build:
+  app:
+    # One job for everything: a free Mac can take an hour to get, so ask for only one.
+    name: Build it and play it
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen && cd ios && xcodegen
@@ -22,34 +24,24 @@ jobs:
           zip -qry BlackSheep-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with: { name: ipa, path: BlackSheep-unsigned.ipa }
-  play:
-    name: Play it on ${{ matrix.device }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { device: small-phone, type: iPhone-SE-3rd-generation }
-          - { device: phone, type: iPhone-16-Pro }
-          - { device: ipad, type: iPad-mini-A17-Pro }
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen && cd ios && xcodegen
-      - name: Play every mode
-        shell: bash        # so a failed test isn't hidden by tee
+      - name: Play every mode on a small iPhone, a big one and an iPad
         run: |
-          mkdir -p /tmp/shots
-          id=$(xcrun simctl create sheep com.apple.CoreSimulator.SimDeviceType.${{ matrix.type }})
-          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b
-          TEST_RUNNER_DEVICE=${{ matrix.device }} xcodebuild test -project ios/BlackSheep.xcodeproj -scheme BlackSheep \
-            -destination "id=$id" -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tee /tmp/shots/${{ matrix.device }}-log.txt
-          rm /tmp/shots/${{ matrix.device }}-log.txt        # only kept when a test fails
+          set +e; mkdir -p /tmp/shots; bad=0
+          for d in small-phone:iPhone-SE-3rd-generation phone:iPhone-16-Pro ipad:iPad-mini-A17-Pro; do
+            name=${d%%:*}; log=/tmp/shots/$name-log.txt
+            id=$(xcrun simctl create sheep com.apple.CoreSimulator.SimDeviceType.${d#*:})
+            xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b >/dev/null
+            TEST_RUNNER_DEVICE=$name xcodebuild test -project ios/BlackSheep.xcodeproj -scheme BlackSheep \
+              -destination "id=$id" -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO > $log 2>&1 || { bad=1; echo "FAILED on $name"; }
+            grep -E "^Test Case .*(passed|failed|skipped)|error: " $log
+            xcrun simctl shutdown "$id"; xcrun simctl delete "$id"
+          done
+          exit $bad
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "shots-${{ matrix.device }}", path: /tmp/shots }
+        with: { name: shots, path: /tmp/shots }
   release:
-    needs: [build, play]
+    needs: app
     if: always()
     runs-on: ubuntu-latest
     env:
@@ -59,11 +51,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: got }
       - name: Attach the app, if every test passed
-        if: needs.build.result == 'success' && needs.play.result == 'success'
+        if: needs.app.result == 'success'
         run: |
           gh release view ios-latest >/dev/null 2>&1 || gh release create ios-latest --prerelease --target "$GITHUB_SHA" \
             --title "Black Sheep for iPhone" --notes "Unsigned build for iOS 17.5 or later. Sideload it with a tool that signs it with your Apple ID, such as AltStore or Sideloadly."
           gh release upload ios-latest got/ipa/BlackSheep-unsigned.ipa --clobber
       - name: Attach the screenshots
         run: |
-          cd got && zip -qj ../simulator-screenshots.zip shots-*/* && gh release upload ios-latest ../simulator-screenshots.zip --clobber
+          cd got && zip -qj ../simulator-screenshots.zip shots/* && gh release upload ios-latest ../simulator-screenshots.zip --clobber
