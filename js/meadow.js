@@ -37,7 +37,7 @@ export function flock() {
 export function gather(n, name, black, gold = false) {
   const m = document.getElementById('meadow');
   if (!m) return;
-  m.parentElement.classList.add('shown');
+  m.parentElement.classList.add('shown');          // on a phone the meadow moves above the result
   const you = m.querySelector('.you'), tag = you.querySelector('b');
   tag.textContent = name; tag.hidden = false;
   you.classList.add('hop');
@@ -50,6 +50,6 @@ export function gather(n, name, black, gold = false) {
     s.classList.toggle('flip', x < 16);
   });
   all.slice(Math.max(0, n - 1)).forEach((s) => {           // everyone else keeps their distance
-    s.style.left = Math.max(44, parseFloat(s.style.left)) + '%';
+    if (parseFloat(s.style.left) < 44) s.style.left = 44 + r() * 14 + '%';
   });
 }

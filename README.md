@@ -36,7 +36,7 @@ The IPA is unsigned, so an iPhone won't install it as is. Sideload it with a too
 
 Each prompt starts with an **estimate**, which counts as 200 imaginary players, so real answers take over as they arrive. Each result says how many real answers it's based on.
 
-For the estimate, common answers in `data/source/categories.txt` are ranked by hand. Everything after them comes from Wikidata, WordNet and a few smaller datasets, ordered by how often each name appears in written English and how many languages have a page about it. Word prompts use word frequency alone.
+For the estimate, common answers in `data/source/categories.txt` are ranked by hand, and `data/source/common.txt` lists what people say next. Everything after them comes from Wikidata, WordNet and a few smaller datasets, ordered by how often each name appears in written English and how many languages have a page about it. Word prompts use word frequency alone.
 
 Real answers live in Supabase (`supabase/migrations`, client in `js/live.js`):
 
@@ -62,7 +62,7 @@ To add a prompt, add a line to `data/source/categories.txt` (most popular answer
 
 ## Code
 
-- `js/engine.js`: matching, scoring, daily prompts. No DOM, covered by `tests/`
+- `js/engine.js`: scoring, prompts and the daily. `js/match.js`: working out which answer somebody means. No DOM in either, covered by `tests/`
 - `js/app.js`: screens and modes
 - `js/live.js`: real answer counts
 - `js/meadow.js`, `js/sound.js`, `js/store.js`: the flock, sounds, saved progress (this browser only)

@@ -1,43 +1,16 @@
 // Rules, matching and scoring. No DOM in here, so it runs in Node for the tests.
 
-/* ---------- text ---------- */
-
-export function key(s) {
-  return s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/&/g, ' and ')
-    .replace(/[^a-z0-9 ]/g, '').trim().replace(/^(the|a|an) (?=.)/, '').replace(/ /g, '');
-}
-
-function forms(k) {
-  const out = [k, k + 's', k + 'es'];
-  if (k.length > 3 && k.endsWith('s')) out.push(k.slice(0, -1));
-  if (k.length > 4 && k.endsWith('es')) out.push(k.slice(0, -2));
-  if (k.length > 4 && k.endsWith('ies')) out.push(k.slice(0, -3) + 'y');
-  if (k.length > 3 && k.endsWith('y')) out.push(k.slice(0, -1) + 'ies');
-  return out;
-}
-
-/** Edit distance where swapping two neighbours counts as one slip. */
-export function distance(a, b, max = 2) {
-  if (Math.abs(a.length - b.length) > max) return max + 1;
-  let before = [], prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
-    }
-    [before, prev] = [prev, row];
-  }
-  return prev[b.length];
-}
+import { key, distance, Finder } from './match.js';
+export { key, distance };
 
 /* ---------- words ---------- */
 
 export class Words {
   constructor(text) {
     const lines = text.trim().split('\n');
-    this.used = +lines[0];            // how many have a measurable frequency
+    const [used, ...cheeky] = lines[0].split(' ');
+    this.used = +used;                // how many have a measurable frequency
+    this.cheeky = new Set(cheeky);    // playable, but never put on screen as an example
     this.list = lines.slice(1);
     this.rank = new Map(this.list.map((w, i) => [w, i]));
   }
@@ -99,44 +72,28 @@ const clamp = (n) => Math.max(0, Math.min(100, n));
 
 /** One prompt plus everything needed to judge an answer to it. */
 export class Topic {
-  constructor({ id, group, prompt, names, hidden = [], depth, head, dictionary, single }) {
-    Object.assign(this, { id, group, prompt, names, depth, head, dictionary, single });
+  constructor({ id, group, prompt, names, hidden = [], depth, head, dictionary, single, finder, moved }) {
+    Object.assign(this, { id, group, prompt, names, depth, head, dictionary, single, moved });
     this.hidden = new Set(hidden);
+    this.finder = finder ?? new Finder(this);
     // Shares follow a long-tailed curve: a few answers take most of the flock.
     this.weight = 0;
     for (let i = 0; i < names.length; i++) this.weight += curve(i);
   }
-  /** Every accepted spelling, built the first time it's needed: some lists run to thousands. */
-  get index() {
-    if (!this.spellings) {
-      this.spellings = new Map();
-      this.names.forEach((n, i) => { for (const alias of n.split('=')) { const k = key(alias); if (!this.spellings.has(k)) this.spellings.set(k, i); } });
-    }
-    return this.spellings;
-  }
   get size() { return this.names.length; }
   name(rank) { return this.names[rank].split('=')[0]; }
 
-  /** Finds the answer, forgiving plurals, spacing and small typos. */
+  /** The answer somebody means, or null. See match.js for what's forgiven. */
   match(text) {
-    const k = key(text);
-    if (!k) return null;
-    const hit = (rank, typo) => ({ rank, name: this.name(rank), typo });
-    if (this.index.has(k)) return hit(this.index.get(k), false);
-    if (this.single) return null;
-    for (const f of forms(k)) if (this.index.has(f)) return hit(this.index.get(f), false);
-    if (k.length < 5 || this.dictionary?.known(k)) return null;   // a real word is a wrong answer, not a typo
-    const max = k.length >= 9 ? 2 : 1;
-    let best = null, d = max + 1, dropped = false;
-    for (const [other, rank] of this.index) {
-      if (other.length < (rank < 150 ? 4 : 7)) continue;             // obscure names need a closer match
-      const e = distance(k, other, rank < 150 ? max : 1);
-      if (rank >= 150 && e > 1) continue;
-      const longer = other.length > k.length;                        // a missed letter is the likeliest slip
-      if (e < d || (e === d && e <= max && (longer > dropped || (longer === dropped && rank < best)))) { d = e; best = rank; dropped = longer; }
-    }
-    return best === null ? null : hit(best, true);
+    const found = this.finder.find(text);
+    if (!found) return null;
+    const rank = this.place(found.rank);
+    return { typo: false, kind: false, ...found, rank, name: this.name(rank) };
   }
+  /** Where an exact spelling, as given by key(), stands. */
+  at(k) { return this.place(this.finder.index.get(k)); }
+  /** The finder knows the original order; real answers may have moved things since. */
+  place(rank) { return this.moved && rank !== undefined ? this.moved[rank] : rank; }
 
   /** 0 is the first thing everyone says, 99 is all alone. 100 is kept for the Golden Fleece. */
   rarity(rank) { return Math.min(99, clamp(Math.round(100 * Math.log(rank + 1) / Math.log(this.depth + 1)))); }
@@ -152,6 +109,14 @@ export class Topic {
     return shuffle(pool, rng(`gold-${this.id}-${seed}`)).slice(0, 3).map((i) => this.name(i));
   }
 
+  /** A Bullseye target from 20 to 85, always one that some answer hits exactly. */
+  target(r) {
+    const spots = new Set();
+    for (let i = 0; i < this.size && this.rarity(i) <= 85; i++) if (!this.hidden.has(i) && this.rarity(i) >= 20) spots.add(this.rarity(i));
+    const aim = 20 + r * 65;
+    return [...spots].reduce((a, b) => Math.abs(b - aim) < Math.abs(a - aim) ? b : a);
+  }
+
   /** Estimated percentage of people who would say it. */
   share(rank) { return this.shares ? this.shares[rank] : 100 * curve(rank) / this.weight; }
 
@@ -163,12 +128,14 @@ export class Topic {
   withCounts(counts, total) {
     const mass = this.names.map((_, i) => PRIOR * curve(i) / this.weight);
     for (const [answer, n] of counts) {
-      const i = this.index.get(answer);
+      const i = this.at(answer);
       if (i !== undefined) mass[i] += n * n / (n + 30);
     }
     const all = mass.reduce((a, b) => a + b, 0);
     const order = [...mass.keys()].sort((a, b) => mass[b] - mass[a] || a - b);
-    const t = new Topic({ ...this, spellings: undefined, names: order.map((i) => this.names[i]), hidden: order.flatMap((i, r) => this.hidden.has(i) ? [r] : []) });
+    const moved = [];
+    order.forEach((from, to) => { moved[from] = to; });
+    const t = new Topic({ ...this, moved, names: order.map((i) => this.names[i]), hidden: order.flatMap((i, r) => this.hidden.has(i) ? [r] : []) });
     t.votes = total;
     t.shares = order.map((i) => 100 * mass[i] / all);
     return t;
@@ -205,7 +172,7 @@ export function buildTopics(categories, words) {
   const rules = RULES.map(([prompt, re]) => () => {
     const names = words.list.filter((w) => re.test(w));
     return new Topic({ id: 'w:' + re.source, group: 'Words', prompt, names, single: true,
-      hidden: names.flatMap((w, r) => COARSE.test(w) ? [r] : []),
+      hidden: names.flatMap((w, r) => words.cheeky.has(w) || COARSE.test(w) ? [r] : []),
       depth: Math.round(Math.max(Math.min(names.length - 1, 100), Math.min(names.length * 0.2, 5000))) });
   });
   return new Library(topics, rules, words);

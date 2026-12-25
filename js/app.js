@@ -73,7 +73,16 @@ function screen(html, stake = null) {
 }
 function listen(target, type, fn) { target.addEventListener(type, fn); cleanup.push(() => target.removeEventListener(type, fn)); }
 
-function goHome() { if (['', '#', '#home'].includes(location.hash)) route(); else location.hash = 'home'; }
+/**
+ * Changes screen straight away instead of waiting for hashchange. iOS only opens
+ * the keyboard for a box that gets focus while a tap is still being handled.
+ */
+function go(hash) {
+  if (location.hash !== hash) { ours++; location.hash = hash; }
+  route();
+}
+let ours = 0;              // hash changes made by go(), already on screen when their event arrives
+const goHome = () => go('#home');
 function quit() {
   if (!losing?.()) return goHome();
   dialog('Quit this game?', '<p>Your score so far won’t be saved.</p><div class="pair"><button class="go" id="d-quit" type="button">Quit</button><button class="quiet">Keep playing</button></div>');
@@ -89,7 +98,13 @@ function startClock(seconds, onEnd) {
   if (!seconds) { bar.style.visibility = 'hidden'; out.textContent = ''; return { stop() {}, add() {} }; }
   let end = performance.now() + seconds * 1000, full = seconds, id, last = performance.now();
   const stop = () => clearInterval(id);
+  let away = 0;                                                      // when they left for a call or another app
+  listen(document, 'visibilitychange', () => {
+    if (document.hidden) away = performance.now();
+    else if (away) { end += performance.now() - away; last = performance.now(); away = 0; }
+  });
   const tick = () => {
+    if (away) return;
     const now = performance.now();
     if ($('#dialog').open) end += now - last;                        // reading the rules or settings pauses the clock
     last = now;
@@ -158,7 +173,7 @@ function intro(id) {
   $('#start').onclick = async () => {
     store.group = $('input[name=g]:checked')?.value ?? store.group; save();
     const v = visit;
-    if (await ready() && v === visit) start(id);
+    if ((lib || await ready()) && v === visit) start(id);
   };
   if (!touch) $('#start').focus({ preventScroll: true });
 }
@@ -172,7 +187,7 @@ function start(id) {
   if (MODES[id].series) {
     const topics = deal(7);
     load(topics, poolOf(id));
-    series({ id, seed: Math.random(), topics, results: [], aims: topics.map(() => 20 + 5 * Math.floor(Math.random() * 14)) });
+    series({ id, seed: Math.random(), topics, results: [], aims: topics.map((t) => t.target(Math.random())) });
   } else ({ roundup, chain, rarer, party })[id]();
 }
 
@@ -186,7 +201,7 @@ const total = (results) => results.reduce((s, r) => s + r.points, 0);
 
 async function daily(day) {
   const v = visit;
-  if (!await ready() || v !== visit) return;
+  if (!lib && !await ready() || v !== visit) return;
   const now = day === E.dayNumber(), saved = store.days[day] ?? { results: [], onTime: now };
   const run = { id: 'daily', day, seed: day, now, saved, topics: lib.daily(day), results: saved.results };
   if (saved.done) ending(run, false); else { load(run.topics, 'rare'); series(run); }
@@ -201,8 +216,10 @@ function series(run) {
     <div class="ask"><h1>${topic.prompt}</h1>${aiming ? scale(null, aim) : ''}${answerBox()}<button class="link" id="skip" type="button">Skip this one</button></div>${flock()}</section>`, () => run.id !== 'daily' && run.results.length > 0 && run.results.length < run.topics.length);   // the daily picks up where you left off
   const input = $('#a');
   input.focus({ preventScroll: true });
+  if (!i) warm(base);
   const done = (text) => {
     const topic = live(base, pool), hit = text ? topic.match(text) : null;   // counts may have arrived since the prompt appeared
+    if (hit) hit.said = text.trim();
     clock.stop();
     if (hit && !aiming) record(topic, pool, hit.name);
     const gold = !aiming && pool === 'rare' ? base.golden(run.seed) : [];
@@ -223,6 +240,9 @@ function series(run) {
     reject(topic, input.value); refuse(`“${input.value.trim()}” isn’t on the list. Try another.`);
   };
 }
+
+/** Gets a prompt ready to understand typos, at a moment nobody is typing. The longest lists take a tenth of a second. */
+const warm = (topic, ms = 600) => { if (topic && !topic.finder.single) setTimeout(() => topic.finder.meanings, ms); };
 
 const people = (share) => `${share < 0.01 ? 'Under 0.01%' : `About ${E.percent(share)}`} of people would say it`;
 
@@ -270,11 +290,11 @@ function reveal(run, topic, hit, rarity, points, aim, gold) {
   $('.top output').textContent = total(run.results);
   $('.ask').outerHTML = `<div class="result"><div><p>${topic.prompt}</p><h1>${hit ? esc(hit.name) : 'No answer'}</h1>
       <p class="pts">+${points} ${hit ? badge(rarity) : ''}</p>
-      <p>${hit ? people(topic.share(hit.rank)) : 'Nothing said, nothing scored'}${hit?.typo ? '. We fixed your spelling' : ''}.</p>${scale(rarity, aim)}</div>
+      <p>${hit ? people(topic.share(hit.rank)) : 'Nothing said, nothing scored'}.${hit?.typo ? ' We fixed your spelling.' : hit?.kind ? ` We counted “${esc(hit.said)}” as ${esc(hit.name)}.` : ''}</p>${scale(rarity, aim)}</div>
     <div><h2>Top answers</h2>${bars(topic, hit?.rank)}<p class="also source">${source(topic)}</p></div>
     <div class="row"><button class="go" id="next" type="button">${last ? 'See your score' : 'Next prompt'}</button></div>
     ${ladder(topic, gold, hit?.name)}</div>`;
-  climb(topic, gold);
+  climb(topic, gold); warm(run.topics[run.results.length], 300);
   if (hit) gather(Math.round(topic.share(hit.rank)), hit.name, rarity >= E.BLACK, rarity === 100);
   play(rarity >= E.BLACK ? 'baa' : points >= 50 ? 'good' : 'poor');
   say(`${hit ? hit.name : 'No answer'}, ${points} points`);
@@ -294,7 +314,7 @@ function ending(run, fresh) {
     <p class="lead-in">${record ? 'Your best yet. ' : ''}${verdict}</p>
     <div class="pair"><button class="go" id="again" type="button">${run.day ? 'Play Rarest' : 'Play again'}</button>${run.day ? '<button class="quiet" id="copy" type="button">Copy result</button>' : ''}<a class="quiet" href="#home">All modes</a></div>
     <ol class="list">${run.results.map((r) => `<li><span>${r.prompt}</span><b>${r.name ? `${esc(r.name)} ${badge(r.rarity)}` : 'No answer'}</b><strong>${r.points}</strong></li>`).join('')}</ol></div></section>`);
-  $('#again').onclick = () => { if (run.day) location.hash = 'rarest'; else start(run.id); };
+  $('#again').onclick = () => { if (run.day) go('#rarest'); else start(run.id); };
   if (run.day) $('#copy').onclick = async (e) => {
     const squares = run.results.map((r) => r.rarity === null ? '❌' : E.level(r.rarity).square).join('');
     e.target.textContent = await copy(`Black Sheep, ${title}\n${squares}\n${score}/${max}`) ? 'Copied' : 'Couldn’t copy';
@@ -323,16 +343,17 @@ function scoreEnd(id, score, unit, body) {
 
 /* ---------- top ten ---------- */
 
-async function roundup() {
-  const [base] = deal(1, { words: false, group: store.group === 'Words' ? 'Everything' : store.group }), v = visit;
-  await Promise.race([load([base], 'common'), new Promise((r) => setTimeout(r, 1200))]);   // the board can't change once shown
-  if (v !== visit) return;
-  const topic = live(base, 'common');
-  const top = topic.top(10), got = new Set(), others = [];
-  screen(`<section class="play">${topBar('Top ten', '0')}<div class="ask"><h1>${topic.prompt}</h1>${answerBox('Try it')}<div class="board" id="board"></div><button class="link" id="stop" type="button">Give up</button></div></section>`, () => got.size + others.length > 0);
-  const draw = () => { $('#board').innerHTML = top.map((r, i) => `<div class="${got.has(r) ? 'got' : ''}"><b>${i + 1}</b><span>${got.has(r) ? esc(topic.name(r)) : ''}</span></div>`).join(''); };
-  draw(); $('#a').focus({ preventScroll: true });
+function roundup() {
+  const [base] = deal(1, { words: false, group: store.group === 'Words' ? 'Everything' : store.group });
+  const got = new Set(), others = [];
+  let topic = base, top = null;
+  const settle = () => { if (!top) { topic = live(base, 'common'); top = topic.top(10); } };   // counts can arrive until the first guess
+  load([base], 'common'); warm(base);
+  screen(`<section class="play quick">${topBar('Top ten', '0')}<div class="ask"><h1>${topic.prompt}</h1>${answerBox('Try it')}<div class="board" id="board"></div><button class="link" id="stop" type="button">Give up</button></div></section>`, () => got.size + others.length > 0);
+  const draw = () => { $('#board').innerHTML = Array.from({ length: 10 }, (_, i) => { const r = top?.[i], on = got.has(r); return `<div class="${on ? 'got' : ''}"><b>${i + 1}</b><span>${on ? esc(topic.name(r)) : ''}</span></div>`; }).join(''); };
+  draw(); $('#msg').textContent = 'Ten to find. Wrong guesses cost nothing.'; $('#a').focus({ preventScroll: true });
   const end = () => {
+    settle();
     play(got.size > 5 ? 'good' : 'poor');
     scoreEnd('roundup', got.size, 'of 10', `<h2>${topic.prompt}</h2><div class="board">${top.map((r, i) => `<div class="${got.has(r) ? 'got' : 'missed'}"><b>${i + 1}</b><span>${esc(topic.name(r))}</span></div>`).join('')}</div>${others.length ? `<p>You also said ${others.map((r) => `${esc(topic.name(r))} (${r + 1})`).join(', ')}.</p>` : ''}`);
   };
@@ -340,6 +361,7 @@ async function roundup() {
   $('#stop').onclick = end;
   $('#f').onsubmit = (e) => {
     e.preventDefault();
+    settle();
     const input = $('#a'), text = input.value.trim(), hit = topic.match(text);
     if (!text) return;
     if (!hit) { reject(topic, text); return refuse(`“${text}” isn’t on the list.`); }
@@ -358,7 +380,7 @@ function chain() {
   const words = lib.words, openers = words.list.slice(200, 3000).filter((w) => w.length > 3 && w.length < 8 && /[adeghklmnoprst]$/.test(w));
   const used = [openers[Math.floor(Math.random() * openers.length)]];
   let score = 0, best = null;
-  screen(`<section class="play">${topBar('0 words', '0')}<div class="ask"><p>Next word starts with the marked letter</p><h1 class="chain" id="now"></h1>${answerBox('Add')}<p class="trail" id="trail"></p></div>${flock()}</section>`, () => used.length > 1);
+  screen(`<section class="play quick">${topBar('0 words', '0')}<div class="ask"><p>Next word starts with the marked letter</p><h1 class="chain" id="now"></h1>${answerBox('Add')}<p class="trail" id="trail"></p></div>${flock()}</section>`, () => used.length > 1);
   const draw = () => {
     const w = used.at(-1);
     $('#now').innerHTML = `${w.slice(0, -1)}<mark>${w.at(-1)}</mark>`;
@@ -371,12 +393,13 @@ function chain() {
   });
   $('#f').onsubmit = (e) => {
     e.preventDefault();
-    const input = $('#a'), w = input.value.trim().toLowerCase(), need = used.at(-1).at(-1);
-    if (!w) return;
+    const input = $('#a'), typed = input.value.trim(), w = E.key(typed), need = used.at(-1).at(-1);
+    if (!typed) return;
     if (w[0] !== need) return refuse(`It has to start with ${need.toUpperCase()}.`);
     if (w.length < 3) return refuse('Three letters or longer.');
     if (used.includes(w)) return refuse('You’ve used that one.');
-    if (!words.has(w)) return refuse(`“${w}” isn’t in the dictionary.`);
+    if (/\s/.test(typed)) return refuse('One word at a time.');
+    if (!words.has(w)) return refuse(`“${typed}” isn’t in the dictionary.`);
     const rarity = words.rarity(w), bonus = E.chainBonus(rarity), points = 10 + rarity;
     used.push(w); score += points; input.value = '';
     if (!best || rarity > best.rarity) best = { w, rarity };
@@ -395,7 +418,7 @@ function rarer() {
     if (!queue.length) { queue = deal(12); load(queue, 'rare'); }
     const topic = live(queue.pop(), 'rare'), two = E.pair(topic, right, Math.random), rare = Math.max(...two);
     screen(`<section class="play">${topBar(`${lives} ${lives === 1 ? 'life' : 'lives'} left`, right)}<div class="ask"><p>Which would fewer people say?</p><h1>${topic.prompt}</h1>
-      <div class="duo">${two.map((r) => `<button type="button" data-r="${r}">${esc(topic.name(r))}<small></small></button>`).join('')}</div><div id="after" style="min-height:52px"></div></div>${flock()}</section>`, () => right > 0 || lives < 3);
+      <div class="duo">${two.map((r) => `<button type="button" data-r="${r}">${esc(topic.name(r))}<small></small></button>`).join('')}</div><div class="after" id="after"></div></div>${flock()}</section>`, () => right > 0 || lives < 3);
     startClock(0);
     const buttons = [...document.querySelectorAll('.duo button')];
     const choose = (b) => {
@@ -406,7 +429,7 @@ function rarer() {
       gather(Math.round(topic.share(rare)), topic.name(rare), true);
       play(ok ? 'good' : 'wrong'); say(ok ? 'Right' : 'Wrong');
       $('#score').textContent = right; $('.top>span').textContent = `${lives} ${lives === 1 ? 'life' : 'lives'} left`;
-      $('#after').innerHTML = `<div class="row"><b>${ok ? 'Right' : 'Not this time'}</b><button class="go" id="next" type="button">${lives ? 'Next pair' : 'See your score'}</button></div>`;
+      $('#after').innerHTML = `<span>${ok ? 'Right' : 'Not this time'}</span><button class="go" id="next" type="button">${lives ? 'Next pair' : 'See your score'}</button>`;
       $('#next').onclick = () => lives ? round() : scoreEnd('rarer', right, 'right', '');
       $('#next').focus({ preventScroll: true });
     };
@@ -425,6 +448,7 @@ function party() {
   const started = () => round > 0 || said.length > 0;
   const handoff = () => {
     const who = names[said.length];
+    if (!said.length) warm(topics[round], 300);
     screen(`<section class="sheet"><div class="inner"><p>Round ${round + 1} of ${topics.length}</p><h1>Pass it to ${esc(who)}</h1><p class="lead-in">Everyone else, look away.</p><button class="go" id="go" type="button">I’m ${esc(who)}</button></div>${flock()}</section>`, started);
     $('#go').onclick = ask;
   };
@@ -464,7 +488,7 @@ function dialog(title, body) {
   $('#dialog').showModal(); $('#dialog').scrollTop = 0;
 }
 $('#b-how').onclick = () => dialog('How to play', `<p>You get a prompt, such as “Name a fruit”. Type one thing that fits. Then you see what percentage of people would have said the same, and every level with the answers in it.</p>
-  <ul><li>In most modes, rarer is better. The obvious answer scores 0 and a Black Sheep scores 95 or more.</li><li>A wrong answer costs nothing but time, so try again.</li><li>Plurals, spacing and small typos are forgiven.</li><li>If the clock runs out, whatever you’ve typed counts.</li></ul>
+  <ul><li>In most modes, rarer is better. The obvious answer scores 0 and a Black Sheep scores 95 or more.</li><li>A wrong answer costs nothing but time, so try again.</li><li>Plurals, spacing and small typos are forgiven. A “red onion” counts as an onion.</li><li>If the clock runs out, whatever you’ve typed counts.</li></ul>
   <h3>Rarity levels</h3><ul class="levels">${E.LEVELS.map((l) => `<li><span class="badge ${l.id}">${l.name}</span><span>${l.at === 100 ? 100 : `${l.at}+`}</span><span>${l.about}</span></li>`).join('')}</ul>
   <h3>Where the numbers come from</h3><p>Every prompt starts with our estimate: common answers ranked by hand, the rest by how often they appear in written English. As people play, their answers take over. Your first answer to each prompt is counted once for Rarest and the daily, and once for Most common.</p><p>Answers are saved with a random ID, never your name. We also note answers the game turned down, so missing ones can be added. You can turn all of this off in Settings.</p>
   <h3>Modes</h3><ul>${Object.values(MODES).map((m) => `<li><b>${m.name}.</b> ${m.tag}</li>`).join('')}</ul>`);
@@ -489,10 +513,16 @@ $('#b-settings').onclick = () => {
 function route() {
   visit++;
   const id = location.hash.slice(1);
+  if ($('#dialog').open) $('#dialog').close();
   if (id === 'daily') daily(E.dayNumber()); else if (MODES[id]) intro(id); else home();
 }
-addEventListener('hashchange', route);
+addEventListener('hashchange', () => { if (ours) ours--; else route(); });
+addEventListener('storage', () => { if (homeDay) home(); });       // played in another tab
 document.addEventListener('visibilitychange', () => { if (!document.hidden && homeDay && homeDay !== E.dayNumber()) home(); });
 route();
-// A link to the hash we're already on fires no hashchange (a past day opened from home, say).
-document.addEventListener('click', (e) => { if (e.target.closest('a[href^="#"]')?.hash === location.hash) route(); });
+// Buttons under the box leave the cursor in it, so the keyboard stays up and nothing moves while you tap.
+document.addEventListener('mousedown', (e) => { if (e.target.closest('.ask button') && document.activeElement === $('#a')) e.preventDefault(); });
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('a[href^="#"]');
+  if (link && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(link.hash); }
+});

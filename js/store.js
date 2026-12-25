@@ -1,12 +1,16 @@
 // Everything saved lives in this browser only.
 const KEY = 'black-sheep';
 const blank = { seconds: 25, sound: true, share: true, player: null, group: 'Everything', best: {}, plays: {}, recent: [], finds: [], outbox: [], days: {}, names: ['', ''] };
-let data = structuredClone(blank);
+const data = structuredClone(blank);
 const kind = (v) => Array.isArray(v) ? 'array' : v === null ? 'string' : typeof v;      // player is the only null
-try {
-  const saved = JSON.parse(localStorage.getItem(KEY) || '{}') ?? {};
-  for (const k in blank) if (k in saved && kind(saved[k]) === kind(blank[k]) && (saved[k] !== null || blank[k] === null)) data[k] = saved[k];   // skip anything damaged
-} catch { /* private mode: play on without saving */ }
+function read() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || '{}') ?? {};
+    for (const k in blank) if (k in saved && kind(saved[k]) === kind(blank[k]) && (saved[k] !== null || blank[k] === null)) data[k] = saved[k];   // skip anything damaged
+  } catch { /* private mode: play on without saving */ }
+}
+read();
+addEventListener('storage', (e) => { if (e.key === KEY && e.newValue) read(); });   // another tab saved: don't overwrite it later with old data
 
 export const store = data;
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* same */ } }

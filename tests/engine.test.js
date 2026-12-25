@@ -18,11 +18,33 @@ test('answers are found whatever the spelling', () => {
   assert.equal(said('capital', 'São Tomé'), 'São Tomé');
 });
 test('typos are forgiven, other real words are not', () => {
-  assert.deepEqual(topic('wild').match('girafe'), { rank: topic('wild').match('giraffe').rank, name: 'giraffe', typo: true });
+  assert.deepEqual(topic('wild').match('girafe'), { rank: topic('wild').match('giraffe').rank, name: 'giraffe', typo: true, kind: false });
   assert.equal(said('wild', 'elehpant'), 'elephant');
   assert.equal(said('insect', 'match'), null);
   assert.equal(said('bird', 'grown'), null);
   assert.equal(said('bird', ''), null);
+});
+test('small words, endings and word order do not matter', () => {
+  for (const text of ['Brushing my teeth', 'brush your teeth', 'brush teeth']) assert.equal(said('trait', text), 'brush teeth', text);
+  for (const text of ['turn the lights off', 'turning off the lights']) assert.equal(said('trait', text), 'turn off lights', text);
+  assert.equal(said('shakespeare', 'Henry the Fifth'), 'Henry V');
+  assert.equal(said('clothes', 'grey scarves'), 'scarf');
+  assert.equal(said('bird', 'emus'), 'emu');
+  assert.equal(said('job', 'constructor'), said('job', 'constructors'));
+});
+test('a particular kind counts as the thing itself, but names stay apart', () => {
+  assert.equal(topic('pizza').match('red onions').kind, true);
+  assert.equal(said('pizza', 'red onions'), 'onion');
+  assert.equal(said('breakfast', 'eggs and bacon'), 'eggs');
+  assert.equal(said('cheese', 'cheddar cheese'), 'cheddar');
+  assert.equal(said('carbrand', 'Ford Mustang'), 'Ford');
+  assert.equal(said('president', 'Hillary Clinton'), null);
+  assert.equal(said('trait', 'make lunch') === 'make the bed', false);
+});
+test('a typo made of real words has to line up', () => {
+  assert.equal(said('videogame', 'Mario Cart'), 'Mario Kart');
+  assert.equal(said('veg', 'black hole'), null);
+  assert.equal(said('bird', 'big bird'), null);
 });
 test('rarity runs from 0 to 100 and shares shrink', () => {
   for (const t of lib.topics) {
@@ -30,7 +52,7 @@ test('rarity runs from 0 to 100 and shares shrink', () => {
     assert.equal(t.rarity(t.size - 1), 99, t.id);
     assert.ok(t.share(0) < 30 && t.share(0) > t.share(1), t.id);
     assert.ok(t.size >= 35, t.id);
-    for (const n of t.names) assert.ok(t.index.has(E.key(n.split('=')[0])), `${t.id}: ${n}`);
+    for (const n of t.names) assert.ok(t.at(E.key(n.split('=')[0])) !== undefined, `${t.id}: ${n}`);
   }
 });
 test('every word prompt has plenty of answers', () => {
@@ -68,7 +90,7 @@ test('pairs are always two different, visible answers', () => {
 test('a rare answer stays rare when one or two people say it', () => {
   for (const id of ['bird', 'cheese', 'shape', 'farm']) {
     const t = topic(id), r = t.size - 1, k = E.key(t.name(r));
-    const after = (n) => { const l = t.withCounts(new Map([[k, n]]), n); return l.rarity(l.index.get(k)); };
+    const after = (n) => { const l = t.withCounts(new Map([[k, n]]), n); return l.rarity(l.at(k)); };
     assert.ok(after(1) >= 95, `${id}: one vote gives ${after(1)}`);
     assert.ok(after(2) >= 74 && after(1) > after(5) && after(5) > after(50), `${id}: ${[1, 2, 5, 50].map(after)}`);
   }

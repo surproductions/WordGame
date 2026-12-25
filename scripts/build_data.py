@@ -5,12 +5,14 @@ Setup (any folder you like, passed as the only argument):
     npm i --prefix DIR wordnet-db corpora@0.0.1 an-array-of-english-words@2.0.0 naughty-words@1.2.0 world-countries@5.1.0
     python -I scripts/build_data.py DIR
 
-The head of every category is ranked by hand in data/source/categories.txt.
-Extra answers are added after it from Wikidata (scripts/fetch_wikidata.py),
-WordNet and a few smaller datasets, best known first: how often the name turns up
-in written English, plus how many languages have a page about it.
+The head of every category is ranked by hand in data/source/categories.txt, and
+data/source/common.txt says what comes next. After that, best known first, come
+extra.txt (also by hand), Wikidata (scripts/fetch_wikidata.py), WordNet and a few
+smaller datasets. "Best known" is how often a name turns up in written English,
+plus how many languages have a page about it.
 """
-import json, math, re, sys, unicodedata
+import json, math, re, subprocess, sys
+from difflib import SequenceMatcher
 from pathlib import Path
 from wordfreq import zipf_frequency
 
@@ -63,7 +65,7 @@ MORE = {
     "candy": "wd:candy wn:candy.1",
     "sport": "wd:sport",
     "instrument": "wd:instrument wn:musical_instrument.1",
-    "job": "wd:job",
+    "job": "wd:job " + " ".join(f"kinds:{k}.1" for k in "professional clergyman religious writer scientist educator serviceman official health_professional peace_officer merchant skilled_worker employee performer musician servant trainer manager".split()),
     "kitchen": "wn:kitchen_utensil.1 wn:tableware.1 wn:cookware.1 wn:home_appliance.1 wn:cutlery.2 top:fruit top:veg top:herb top:cheese top:drink top:breakfast",
     "bathroom": "wn:toiletry.1",
     "garage": "wn:hand_tool.1 wn:tool.1 wd:tool",
@@ -106,21 +108,32 @@ def title(s):
     return " ".join(one(i, w) for i, w in enumerate(words))
 
 
-def key(s):
-    """Must stay in step with key() in js/engine.js."""
-    s = unicodedata.normalize("NFD", s.lower())
-    s = "".join(c for c in s if not unicodedata.combining(c)).replace("&", " and ")
-    s = re.sub(r"[^a-z0-9 ]", "", s).strip()
-    s = re.sub(r"^(the|a|an) (?=.)", "", s)
-    return s.replace(" ", "")
+MATCHER = """import { key, forms, words } from './js/match.js';
+let text = ''; for await (const part of process.stdin) text += part;
+console.log(JSON.stringify(JSON.parse(text).map((n) => [key(n), forms(key(n)), words(n).join('')])));"""
+spelled = {}
 
 
-def forms(k):
-    out = {k, k + "s", k + "es"}
-    if len(k) > 3 and k.endswith("s"): out.add(k[:-1])
-    if len(k) > 4 and k.endswith("es"): out.add(k[:-2])
-    if len(k) > 4 and k.endswith("ies"): out.add(k[:-3] + "y")
-    return out
+def learn(names):
+    """Asks the game itself how it reads each name, so the lists and the matching can't disagree."""
+    names = sorted({n for n in names if n not in spelled})
+    out = subprocess.run(["node", "--input-type=module", "-e", MATCHER], cwd=ROOT, input=json.dumps(names), capture_output=True, text=True, check=True).stdout
+    spelled.update(zip(names, json.loads(out)))
+
+
+def key(s): return spelled[s][0]
+def forms(s): return [spelled[s][0], *spelled[s][1]]
+def sense(s): return spelled[s][2]
+
+
+HUE = re.compile(r"^(dark|light|medium|pale|deep|hot|lawn|spring)?(.+?)(blue|green|gr[ae]y|red|yellow|pink|white|black|orange|brown|violet|purple|cyan|magenta|salmon|orchid|khaki|goldenrod|turquoise|coral|almond|whip|silk|cream|chiffon|smoke|puff|rose|brick|drab|lace|blush)$")
+
+
+def spaced(hue):
+    """The web's "darkolivegreen" is dark olive green."""
+    m = HUE.match(hue)
+    if " " in hue or hue in wordnet.senses or not m: return hue
+    return " ".join(w for w in m.groups() if w)
 
 
 def strings(node):
@@ -136,15 +149,17 @@ def strings(node):
 
 
 def tail(cid):
+    """Names from small public lists, each with the other names it goes by."""
     if cid in ("country", "europe", "africa", "capital"):
         for c in json.loads((MODS / "world-countries" / "countries.json").read_text()):
             if not (c.get("independent") or c["cca2"] in ("TW", "PS", "XK")): continue
             if cid == "europe" and c["region"] != "Europe": continue
             if cid == "africa" and c["region"] != "Africa": continue
-            yield from (c["capital"] if cid == "capital" else [c["name"]["common"]])
+            if cid == "capital": yield from ([n] for n in c["capital"])
+            else: yield [c["name"]["common"], c["name"]["official"], *(n for n in c["altSpellings"] if len(n) > 2)]
     for path, field in TAILS.get(cid, []):
         doc = json.loads((CORPORA / f"{path}.json").read_text())
-        yield from strings(doc[field] if field and field in doc else doc)
+        yield from ([spaced(n.lower()) if cid == "colour" else n] for n in strings(doc[field] if field and field in doc else doc))
 
 
 class WordNet:
@@ -189,16 +204,23 @@ UNWELCOME = re.compile(r"\b(nazis?|neo-nazi|anti-nazi|nazi hunter|hitler\w*|swas
 def usable(name, cid):
     """Tidies a name from a dataset, or returns None if nobody would type it."""
     name = " ".join(re.sub(r"\(.*?\)", "", name).replace("’", "'").split()).lower()
-    if not 2 < len(name) <= 36 or len(name.split()) > (6 if cid in PROPER or cid in extras else 4): return None
+    if not 2 < len(name) <= 36 or len(name.split()) > (6 if cid in PROPER else 4): return None
     if not re.fullmatch(r"[^\W\d_](?:[^\W_]|[ '&.!?:-])*", name): return None
     if cid not in NUMBERS_OK and re.search(r"\d", name): return None
-    if not re.fullmatch(r"[a-z0-9]{3,}", key(name)): return None
+    if len(re.sub(r"[^a-z0-9]", "", name.replace("&", "and"))) < 3: return None
     if cid != "subject" and UNWELCOME.search(name): return None
     return None if re.search(r"\b(list|lists|unidentified|unknown|types?|species) of\b|\bsp\.", name) else name
 
 
+def alike(a, b):
+    """Two spellings of one name, like xoloitzcuintli and xoloitzcuintle."""
+    return min(len(a), len(b)) > 6 and SequenceMatcher(None, a, b).ratio() > .9
+
+
 def fame(name, links):
+    """Sorts what comes after the hand-ranked head. Scores stop rising 400 places down, so the order matters."""
     often = zipf_frequency(name, "en")
+    if links is None: return 6 + 0.3 * often  # picked by hand: about as well known as something with 40 Wikipedia pages
     return 1.5 * math.log1p(links) + 0.5 * often if links else 1.2 * often
 
 
@@ -214,11 +236,18 @@ NOT = {"wild": "human man people person woman pig goat sheep cattle cow horse do
        "pizza": ["american", "goat", "philadelphia"], "sandwich": ["goat", "raw meat"],
        "body": ["pin", "right", "left", "animal foot", "animal leg", "bird's foot", "webfoot", "stick"],
        "shape": ["back", "armpit", "space", "normal", "side", "face", "head"],
-       "job": "medicine science position profession occupation translation teaching activism consumer user refugee fan extra troll".split() + ["public relations"]}
+       "job": "medicine science position profession occupation translation teaching activism consumer user refugee fan extra troll stalker coyote canary hummer warbler thrush lather sourdough router tanker floater trier wetter zany cyberpunk trawler conditioner occupier gazetteer sprog itinerant kachina goldbrick striper primus placeman jobholder splitter baster sponger scratcher noticer licensee flanker holdover heartthrob yuppie abstractor appointee castrato invalidator lacer absolver".split()
+              + ["public relations", "water dog", "yard bird", "top banana", "weekend warrior", "lame duck", "brass hat", "cannon fodder", "raw recruit", "persona grata", "persona non grata", "profit taker", "double dipper", "straight man", "section man", "point man", "city father"]}
 
 
+# Different things, though the matcher reads them alike.
+APART = {"times table", "slip-on", "stock", "mega man 10", "hearts", "moon.", "city", "æon mall", "fly"}
+
+# Allowed, but the game won't bring them up itself.
+BLUSH = re.compile(r"testic|\bbreasts?\b|\bbum crack|pubic|prostitut|stripper|\burine|condom|\bbong\b|\bnaked$|naked in|\bdrug dealer|hitman$|^weed$|^poo\b")
 rude = {w.lower() for w in json.loads((MODS / "naughty-words" / "en.json").read_text())}
 wordnet = WordNet(MODS / "wordnet-db" / "dict")
+english = {n for names, _ in wordnet.sets.values() for n in names if n.islower()} | set(json.loads((MODS / "an-array-of-english-words" / "index.json").read_text()))
 heads = {}
 group_of = {c: g for g, cs in GROUPS.items() for c in cs.split()}
 cats = []
@@ -227,53 +256,96 @@ for cid, _, body in source:
     heads[cid] = [[n.strip() for n in e.split("=") if n.strip()] for e in body.split(",")]
 
 
-extras = {}
-for line in (ROOT / "data/source/extra.txt").read_text().splitlines():
-    if line[:1] not in ("#", ""):
-        cid, body = line.split("|")
-        extras[cid] = [[n.strip() for n in e.split("=")] for e in body.split(",")]
+def by_topic(file):
+    for line in (ROOT / "data/source" / file).read_text().splitlines():
+        if line[:1] not in ("#", ""):
+            cid, body = line.split("|")
+            yield cid, [[n.strip() for n in e.split("=")] for e in body.split(",")]
+
+
+extras = dict(by_topic("extra.txt"))
+common = {cid: [names[0].lower() for names in entries] for cid, entries in by_topic("common.txt")}
+
+
+def misspelt(items):
+    """Little-known names one letter off a well-known one, like "saxaphone". They'd score as rare finds."""
+    close = {}                                # each spelling, and each spelling a letter short
+    def cuts(name):
+        k = re.sub(r"([a-z])\1+", r"\1", key(name))
+        return {k, *(k[:i] + k[i + 1:] for i in range(len(k)))} if len(k) > 5 else ()
+    for i, (names, _) in enumerate(items[:400]):
+        for n in names:
+            for c in cuts(n): close.setdefault(c, []).append((i, key(n)))
+    for i, (names, links) in enumerate(items[400:], 400):
+        n = names[0]
+        if links is None or links > 6 or re.search(r"\d", n) or zipf_frequency(n, "en", wordlist="large") > 2 or english.issuperset(re.findall(r"[^\W\d_]+", n)): continue
+        near = [j for c in cuts(n) for j, k in close.get(c, ()) if SequenceMatcher(None, k, key(n)).ratio() > .82]
+        if near: yield i, min(near)
 
 
 def candidates(cid):
-    for names in extras.get(cid, []): yield names, 1
-    for name in tail(cid): yield [name], 0
+    for names in tail(cid): yield names, 0
     for part in MORE.get(cid, "").split():
         where, what = part.split(":")
         if where == "wd": yield from wikidata(what)
         elif where == "wn": yield from wordnet.under(what)
+        elif where == "kinds": yield from ((names, 0) for names, _ in wordnet.under(what) if nickname(names[0]) and all(n.islower() for n in names))   # no famous people
         else: yield from ((names, 0) for names in heads[what])
 
 
+pool = {}
+for cid, prompt, _ in source:                 # everything on offer, tidied
+    pool[cid] = [([n.lower() for n in names], None) for names in extras.get(cid, [])]
+    for names, links in candidates(cid):
+        if not (first := usable(names[0], cid)) or first in NOT.get(cid, ()) or first.startswith("domestic"): continue
+        if first.endswith(" 1"): names, first = [first] + names, first[:-2]     # nobody says "Left 4 Dead 1"
+        pool[cid].append(([first] + [n for n in (usable(n, cid) for n in names[1:12]) if n and nickname(n)], links))
+learn([n for l in pool.values() for names, _ in l for n in names] + [n for l in heads.values() for e in l for n in e] + [n for l in common.values() for n in l]
+      + [w for _, prompt, _ in source for w in re.findall(r"[a-z]+", prompt.lower())])
+
+merged, slips = [], []
 for cid, prompt, _ in source:
-    owner, items = {}, []                     # every accepted spelling -> its place in items
+    owner, senses, items = {}, {}, []         # every accepted spelling, and meaning -> its place in items
 
     def add(names, links):
         fresh = [n for n in dict.fromkeys(names) if key(n) not in owner]
         if not fresh: return
         for n in fresh:
-            for f in forms(key(n)): owner.setdefault(f, len(items))
+            for f in forms(n): owner.setdefault(f, len(items))
+            senses.setdefault(sense(n), len(items))
         items.append([fresh, links])
 
     for names in heads[cid]:
         if key(names[0]) not in owner: add(names, 0)
     head = len(items)
     generic = {f for w in re.findall(r"[a-z]+", prompt.lower()) for f in forms(w)}
-    for names, links in candidates(cid):
-        first = usable(names[0], cid)
-        if not first or key(first) in generic or first in NOT.get(cid, ()) or first.startswith("domestic"): continue
-        names = [first] + [n for n in (usable(n, cid) for n in names[1:12]) if n and key(n) not in generic and nickname(n)]
-        known = next((owner[key(n)] for n in names if key(n) in owner), None)
+    for names, links in pool[cid]:
+        if key(names[0]) in generic: continue
+        names = names[:1] + [n for n in names[1:] if key(n) not in generic]
+        known = owner.get(key(names[0]))
+        if known is None:                     # sharing a nickname isn't enough: a tablet is an iPad and a painkiller
+            known = next((i for i in (owner.get(key(n)) for n in names[1:]) if i is not None and (items[i][0][0] in names or cid not in NUMBERS_OK and alike(items[i][0][0], names[0]))), None)
+        if known is None and sense(names[0]) in senses and names[0] not in APART:
+            known = senses[sense(names[0])]
+            merged.append(f"{cid}: {names[0]} > {items[known][0][0]}")
         if known is None:
             add(names, links)
         else:                                 # another name for something we have
-            if known >= head: items[known][1] = max(items[known][1], links)
+            if known >= head: items[known] = max(items[known], [items[known][0], links], key=lambda e: fame(e[0][0], e[1]))
             for n in names:
                 if key(n) in owner: continue
                 items[known][0].append(n)
-                for f in forms(key(n)): owner.setdefault(f, known)
-    extra = sorted(items[head:], key=lambda e: (-fame(e[0][0], e[1]), e[0][0]))
+                for f in forms(n): owner.setdefault(f, known)
+                senses.setdefault(sense(n), known)
+    place = {}
+    for i, n in enumerate(common.get(cid, [])):
+        if key(n) in owner: place.setdefault(owner[key(n)], i)
+        else: print("not found:", cid, n)
+    extra = [items[i] for i in sorted(range(head, len(items)), key=lambda i: (place.get(i, len(items)), -fame(items[i][0][0], items[i][1]), items[i][0][0]))]
+    for i, near in sorted(misspelt(items[:head] + extra), reverse=True):
+        slips.append(f"{cid}: {extra.pop(i - head)[0][0]} > {(items[:head] + extra)[near][0][0]}")
     names = [e[0] for e in items[:head] + extra]
-    hidden = [i for i, n in enumerate(names) if n[0] in rude or rude & set(n[0].split())]
+    hidden = [i for i, n in enumerate(names) if n[0] in rude or rude & set(n[0].split()) or BLUSH.search(n[0])]
     if cid in PROPER: names = [[title(n) for n in e] for e in names]
     cats.append(dict(id=cid, group=group_of[cid], prompt=prompt, head=head, hidden=hidden, answers=["=".join(e) for e in names]))
     print(f"{cid:12} ranked {head:4}  added {len(extra):5}  {', '.join(e[0] for e in names[head:head + 4])} ... {', '.join(e[0] for e in names[-3:])}")
@@ -281,12 +353,28 @@ for cid, prompt, _ in source:
 (ROOT / "data/categories.json").write_text(
     "[\n" + ",\n".join(json.dumps(c, ensure_ascii=False, separators=(",", ":")) for c in cats) + "\n]\n")
 
+# Words the dictionaries haven't caught up with.
+MODERN = """acai airsoft anime autocorrect backend besties bestie bitcoin bitcoins blockchain blogpost bodyweight boolean bootcamp bootcamps bougie bromance bullseye buttercream
+cashflow checkbox checkboxes chillax classifieds clickbait conman conmen cosplay cosplayer cosplayers cosplaying coworking crossfit crowdfund crowdfunded crowdfunding cryptocurrency cryptocurrencies
+dancefloor dashcam dataset datasets doberman doomscroll doomscrolling emoji emojis esports eurozone facepalm fanart fanfiction flexitarian fomo freefall frenemies frenemy friendzone frontend froyo
+gameday gaslighting glamping goalscorer goalscorers goosebumps hackathon hackathons hangry hashtag hashtags headbutt headbutts headteacher headteachers hoverboard hoverboards infographic infographics inline
+jeggings jetpack jetpacks jorts kaboom karaoke keychain keychains kombucha laundromat laundromats lifeforms listicle livestream livestreaming livestreams longstanding lowkey manga mansplain mansplaining manspreading masterplan matcha meetup meetups meme memes microfinance minigame minigames mixtape mixtapes mocktail mocktails motorsport motorsports muggle muggles multi
+nightlight offroad offsite onesie onesies onsite paleo paleolithic parkour passcode passcodes paywall paywalls pescatarian phablet phablets phish photobomb photobombed photobombing photoshop photoshopped plugin plugins podcast podcaster podcasters podcasts policymaker policymakers popup popups powerplant quickfire quinoa
+racecar racecars ransomware rearview retweet retweeted retweets ringtone ringtones roadmap roadmaps roleplay roleplaying rulebook runtime screenshot screenshots screenwriting scrunchie scrunchies selfie selfies setlist shockwave shockwaves shoutout shoutouts showrunner skatepark slideshow slideshows smartphone smartphones smartwatch smartwatches smurf smurfs snapback soundcheck spacetime spork sriracha standalone staycation staycations steampunk stepdad stepmom strava streamer streamers subdomain sudoku superfood superfoods
+teleprompter touchscreen touchscreens tracklist transitioned transitioning treeline unboxing unfollow unfollowed unfollowing unfriend unfriended unfriending upcycle upcycled upcycling vape vaped vaper vapers vapes vaping videogame videogames virtualization vlog vlogger vloggers vlogging vlogs walkthrough walkthroughs warpaint waterhole waterpark waterparks webcomic webcomics wifi wishlist wishlists worksite
+yeet yeeted yeeting yolo zaddy zen zipline ziplines ziplining zoomer zoomers zoodle zoodles zorb zorbing zorbs zumba""".split()
+# On the naughty list, but fair enough if somebody plays them. They're never put on screen as examples.
+CHEEKY = """anal anus ass asses bastard bastards bondage boob boobs busty butt butts cock cocks dick dicks domination erotic escort escorts genitals hardcore horny intercourse kinky nipple nipples nude nudes nudity
+orgasm orgasms penis penises playboy rectum semen sex sexes sexier sexiest sexual sexuality sexually sexy skeet snatch suck sucks swinger swingers tit tits topless vagina vaginas""".split()
+
 # Words, most used first; the ones with no measurable use follow alphabetically.
-lemmas = {n for names, _ in wordnet.sets.values() for n in names if n.islower()}
-words = [w for w in sorted(lemmas | set(json.loads((MODS / "an-array-of-english-words" / "index.json").read_text())))
-         if re.fullmatch(r"[a-z]{2,}", w) and not {w, w.removesuffix("s"), w.removesuffix("es")} & rude]
+# The first line says how many have one, then names the cheeky ones.
+words = [w for w in sorted(english | {*MODERN, *CHEEKY})
+         if re.fullmatch(r"[a-z]{2,}", w) and (w in CHEEKY or not {w, w.removesuffix("s"), w.removesuffix("es")} & rude)]
 freq = {w: zipf_frequency(w, "en", wordlist="large") for w in words}
 used = sorted((w for w in words if freq[w] > 0), key=lambda w: (-freq[w], w))
 rest = sorted(w for w in words if freq[w] == 0)
-(ROOT / "data/words.txt").write_text(f"{len(used)}\n" + "\n".join(used + rest) + "\n")
+(ROOT / "data/words.txt").write_text(" ".join([str(len(used)), *CHEEKY]) + "\n" + "\n".join(used + rest) + "\n")
+print("merged", len(merged), " | ".join(merged))
+print("misspelt", len(slips), " | ".join(slips))
 print("categories", len(cats), "words", len(used), "+", len(rest))
