@@ -112,7 +112,8 @@ final class PlayTests: XCTestCase {
         // Under the keyboard at first, and a tap there would type a letter.
         for _ in 0..<4 where stop.frame.maxY > app.keyboards.firstMatch.frame.minY - 55 { app.webViews.firstMatch.swipeUp() }
         sleep(1)
-        XCTAssertLessThan(stop.frame.maxY, app.keyboards.firstMatch.frame.minY - 45, "can’t scroll to Give up")
+        XCTAssertLessThan(stop.frame.maxY, app.keyboards.firstMatch.frame.minY - 45, "can’t scroll to Give up: \(app.webViews.firstMatch.debugDescription)")
+        shot("top-ten-scrolled")
         stop.tap()
         see("of 10")                                   // one tap is enough, although the keyboard closes
         shot("top-ten-end")
@@ -155,6 +156,8 @@ final class PlayTests: XCTestCase {
         shot("chain")
         XCUIDevice.shared.press(.home)
         app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        sleep(3)                                       // a tap while the app is still coming back is lost
         XCTAssertTrue(app.webViews.buttons["Quit"].waitForExistence(timeout: 20) || app.webViews.buttons["Home"].exists)
         tap("Settings")
         see("Time for each prompt")

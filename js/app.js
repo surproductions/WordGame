@@ -524,6 +524,11 @@ addEventListener('hashchange', (e) => {
 addEventListener('storage', () => { if (homeDay) home(); });       // played in another tab
 document.addEventListener('visibilitychange', () => { if (!document.hidden && homeDay && homeDay !== E.dayNumber()) home(); });
 route();
+// iOS lays the keyboard over the page, so make the page longer by as much: then whatever is under it can be scrolled into view.
+visualViewport?.addEventListener('resize', () => {
+  const hidden = document.documentElement.clientHeight - visualViewport.height * visualViewport.scale;
+  document.body.style.cssText = hidden > 80 ? `min-height:calc(100% + ${hidden}px);padding-bottom:${hidden}px` : '';
+});
 // Buttons under the box leave the cursor in it, so the keyboard stays up and nothing moves while you tap.
 document.addEventListener('mousedown', (e) => { if (e.target.closest('.ask button') && document.activeElement === $('#a')) e.preventDefault(); });
 document.addEventListener('click', (e) => {
