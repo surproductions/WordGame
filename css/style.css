@@ -237,6 +237,7 @@ footer{padding-bottom:max(34px,calc(env(safe-area-inset-bottom) + 12px))}
 .wait .go{margin-top:18px}
 @media(max-width:600px){.result .row{bottom:max(10px,env(safe-area-inset-bottom))}}
 .set input,.set select{flex:none}.set select{width:132px}
+@media(max-width:480px){.names,.pair{width:100%;gap:8px}.names .pair{margin:0}.fields{padding-inline:16px}}     /* on a phone everything runs edge to edge, so the sides line up */
 @media(max-width:350px){header{gap:2px}nav button{padding:0 4px;font-size:13px}}
 .result .row{isolation:isolate}
 @media(max-width:600px){.result .row::before{content:'';position:absolute;inset:-22px -16px -26px;background:linear-gradient(transparent,var(--card) 22px);z-index:-1;pointer-events:none}}     /* the list fades out under the button */
