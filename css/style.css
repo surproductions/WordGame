@@ -13,7 +13,7 @@
 *{box-sizing:border-box;min-width:0}
 html{height:100%}
 body{min-height:100%;margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
-h1,h2,h3{font-family:var(--head);font-weight:800;line-height:1.12;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1,h2,h3{font-family:var(--head);font-weight:800;line-height:1.12;letter-spacing:-.02em;margin:0;text-wrap:balance;overflow-wrap:anywhere}
 p{margin:0}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;min-height:44px}
@@ -27,7 +27,7 @@ button{cursor:pointer;border:0;background:none;min-height:44px}
 header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px max(4vw,16px);background:var(--sky)}
 .brand{display:flex;align-items:center;gap:8px;font:800 20px/1 var(--head);color:inherit;text-decoration:none;min-height:44px;white-space:nowrap}
 .brand .sheep{width:38px}
-nav{display:flex}
+nav{display:flex;flex-wrap:wrap;justify-content:flex-end}
 nav button{padding:0 10px;font-weight:600;font-size:15px;white-space:nowrap}
 nav button:hover{text-decoration:underline;text-underline-offset:4px}
 main{flex:1;display:flex;flex-direction:column}
@@ -58,7 +58,7 @@ main{flex:1;display:flex;flex-direction:column}
 .s.flip .sheep{scale:-1 1}
 .s.you{width:clamp(74px,12vw,130px);z-index:1200}
 .s.lead{width:clamp(130px,20vw,250px);z-index:1200}
-.s.you b{position:absolute;left:50%;bottom:102%;translate:-50%;background:var(--card);color:var(--ink);border-radius:14px;padding:3px 12px;font-size:15px;white-space:nowrap;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
+.s.you b{position:absolute;left:50%;bottom:102%;translate:max(-50%,8px - 16vw);background:var(--card);color:var(--ink);border-radius:14px;padding:3px 12px;font-size:15px;line-height:1.25;text-align:center;width:max-content;max-width:min(33vw,220px);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .s.hop .sheep{animation:hop .5s 2}
 @keyframes hop{50%{transform:translateY(-22%)}}
 
@@ -101,6 +101,7 @@ legend{font-weight:600;padding:0;margin:0 auto 10px}
 .play{background:linear-gradient(var(--sky),var(--sky-lo) 60%);flex:1;display:flex;flex-direction:column}
 .top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;width:min(100% - 32px,760px);margin:12px auto 0;font-weight:600;font-size:15px}
 .nums{display:flex;gap:10px;align-items:baseline}
+.top>span:first-child{max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .top output{font:800 22px/1 var(--head)}
 .clock{height:12px;border-radius:6px;background:light-dark(#ffffffb0,#0000004d);overflow:hidden}
 .clock i{display:block;height:100%;border-radius:6px;background:var(--ink);transform-origin:0 50%}
@@ -114,14 +115,14 @@ legend{font-weight:600;padding:0;margin:0 auto 10px}
 .answer input,.answer .go{height:var(--box);width:100%;margin:0;border-radius:29px}
 .answer input:focus-visible{outline:none;border-color:var(--tag)}
 .answer .go:focus-visible{outline-offset:-6px;outline-color:var(--tag-ink)}
-.msg{font-weight:600;margin-top:14px}.msg:empty{margin:0}
+.msg{font-weight:600;margin-top:14px;max-width:100%;overflow-wrap:anywhere}.msg:empty{margin:0}
 .ask .link{margin-top:8px}
 .ask .board,.ask .duo{margin-top:14px}
 .ask .trail{margin-top:10px}
 @media(pointer:coarse){.quick .answer:focus-within .go{display:none}}      /* the keyboard has its own go key, and the board needs the room */
 @media(max-height:790px){.ask{--gap:18px;--box:52px;margin-top:20px}.ask h1{font-size:clamp(26px,6vw,40px)}}      /* leave room for the message above a phone's keyboard */
 @media(max-height:700px){.ask{--gap:14px;--box:48px;margin-top:14px}.ask h1{font-size:clamp(24px,6vw,34px)}.answer{gap:8px}.msg{margin-top:8px}.ask .link{margin-top:2px}}
-@media(pointer:coarse) and (max-height:700px){.ask:has(.scale) .answer:focus-within .go{display:none}}
+@media(pointer:coarse) and (max-height:700px){.ask:has(.scale) .answer:focus-within .go{display:none}}      /* the target takes the button's room on a small phone */
 .shake{animation:shake .35s}
 @keyframes shake{25%{translate:-8px}75%{translate:8px}}
 .link{text-decoration:underline;text-underline-offset:4px;font-weight:600;padding:0 12px}
@@ -204,15 +205,15 @@ nav button{padding:0 7px;font-size:14px}.brand{font-size:0;gap:0}
 .ladder ul{align-items:center}
 
 /* ---------- shared sizes: controls that sit together match ---------- */
-.go,.quiet{display:inline-flex;align-items:center;justify-content:center;height:52px;min-height:0;padding:0 20px;border-radius:26px;font-size:17px;font-weight:700;line-height:1.1;text-align:center;text-decoration:none;color:var(--ink)}
-.go{color:var(--tag-ink);box-shadow:inset 0 -4px 0 #b83f0c;padding-bottom:4px}.go:active{transform:none;box-shadow:inset 0 -1px 0 #b83f0c}
+.go,.quiet{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:6px 20px;border-radius:26px;font-size:17px;font-weight:700;line-height:1.1;text-align:center;text-decoration:none;color:var(--ink);max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.go{color:var(--tag-ink);box-shadow:inset 0 -4px 0 #b83f0c;padding-block:4px 8px}.go:active{transform:none;box-shadow:inset 0 -1px 0 #b83f0c}
 .quiet:disabled{opacity:.45;cursor:default}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:min(100%,380px);margin-inline:auto}
 .pair>*{padding-inline:8px;width:100%}.pair>:nth-child(3),.pair>:only-child{grid-column:1/-1}
 .names input{height:52px}.names .pair{margin-top:2px}
-.chips label{width:158px}.chips span{justify-content:center;height:48px;min-height:0;padding:0 8px;border-radius:24px}
+.chips label{width:158px}.chips span{justify-content:center;height:100%;min-height:48px;padding:0 8px;border-radius:24px;text-align:center;line-height:1.2}
 .days{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
-.days .quiet{flex-direction:column;gap:4px;height:62px;border-radius:16px;font-size:16px;padding:0 6px}.days small{font-weight:500;font-size:14px;color:var(--soft)}
+.days .quiet{flex-direction:column;gap:4px;min-height:62px;border-radius:16px;font-size:16px;padding:0 6px}.days small{font-weight:500;font-size:14px;color:var(--soft)}
 .fields{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:1fr}
 .fields .field,.fields .field:nth-child(-n+4),.fields .field:last-child:nth-child(odd){grid-column:auto}
 .field h2{font-size:24px}.board{grid-template-rows:repeat(5,1fr)}
@@ -236,3 +237,8 @@ footer{padding-bottom:max(34px,calc(env(safe-area-inset-bottom) + 12px))}
 .wait .go{margin-top:18px}
 @media(max-width:600px){.result .row{bottom:max(10px,env(safe-area-inset-bottom))}}
 .set input,.set select{flex:none}.set select{width:132px}
+@media(max-width:350px){header{gap:2px}nav button{padding:0 4px;font-size:13px}}
+.result .row{isolation:isolate}
+@media(max-width:600px){.result .row::before{content:'';position:absolute;inset:-22px -16px -26px;background:linear-gradient(transparent,var(--card) 22px);z-index:-1;pointer-events:none}}     /* the list fades out under the button */
+/* High contrast drops our colours, so shapes need outlines, and the pictures keep theirs. */
+@media(forced-colors:active){.go,.quiet,.chips span,.badge,.link{border:2px solid ButtonText}.chips input:checked+span{border:5px solid Highlight}.duo .right{border:6px double ButtonText}.clock,.scale,.bars div,.meadow{forced-color-adjust:none}}

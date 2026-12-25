@@ -4,8 +4,11 @@ import XCTest
 /// makes the game treat itself as a test, so nothing is sent to the player counts.
 final class PlayTests: XCTestCase {
     var app: XCUIApplication!
+    let device = ProcessInfo.processInfo.environment["DEVICE"] ?? "phone"
+    var iPad: Bool { device == "ipad" }
 
     override func setUp() { continueAfterFailure = false }
+    override func tearDown() { XCUIDevice.shared.orientation = .portrait }
 
     func open(_ start: String) {
         app = XCUIApplication()
@@ -17,18 +20,27 @@ final class PlayTests: XCTestCase {
         XCTAssertTrue(b.waitForExistence(timeout: 20), "no button “\(label)”", line: line)
         b.tap()
     }
+    func follow(_ label: String, line: UInt = #line) {
+        let a = app.webViews.links[label].firstMatch
+        XCTAssertTrue(a.waitForExistence(timeout: 20), "no link “\(label)”", line: line)
+        a.tap()
+    }
     func see(_ text: String, line: UInt = #line) {
         let t = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
         XCTAssertTrue(t.waitForExistence(timeout: 20), "“\(text)” isn’t on screen", line: line)
     }
-    func type(_ text: String) {
-        let box = app.webViews.textFields.firstMatch
-        XCTAssertTrue(box.waitForExistence(timeout: 20))
-        box.tap()
-        box.typeText(text)
+    /// The keyboard should open by itself. A new simulator shows a tip about sliding over the keys first.
+    func keyboard(line: UInt = #line) {
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15), "the keyboard didn’t open by itself", line: line)
+        let tip = app.buttons["Continue"].firstMatch
+        if tip.waitForExistence(timeout: 2) { tip.tap() }
+    }
+    func type(_ text: String, line: UInt = #line) {
+        keyboard(line: line)
+        app.webViews.textFields.firstMatch.typeText(text)
     }
     func shot(_ name: String) {
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/shots/simulator-\(name).png"))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/shots/\(device)-\(name).png"))
     }
 
     func testRarest() {
@@ -36,7 +48,14 @@ final class PlayTests: XCTestCase {
         tap("Start")
         type("zzqqzzqq\n")
         see("on the list")
+        sleep(1)
         shot("refused")
+        // The prompt, the box and the button share one centre line, and the box and button one size.
+        let box = app.webViews.textFields.firstMatch.frame, button = app.webViews.buttons["Answer"].firstMatch.frame
+        XCTAssertEqual(box.midX, app.webViews.firstMatch.frame.midX, accuracy: 1)
+        XCTAssertEqual(box.midX, button.midX, accuracy: 1)
+        XCTAssertEqual(box.width, button.width, accuracy: 1)
+        XCTAssertEqual(box.height, button.height, accuracy: 1)
         tap("Skip this one")
         see("Answers by rarity")
         shot("results")
@@ -53,6 +72,55 @@ final class PlayTests: XCTestCase {
         app.webViews.buttons.matching(NSPredicate(format: "label == 'Quit'")).allElementsBoundByIndex.last!.tap()
         see("Say what the rest of the flock")
         shot("home")
+    }
+
+    /// Closing the app halfway through today's seven keeps the place, and the result can be copied.
+    func testTodaySurvivesClosingTheApp() {
+        open("home")
+        follow("Play today")
+        type("zzqqzzqq\n")
+        see("on the list")
+        tap("Skip this one")
+        tap("Next prompt")
+        see("2 of 7")
+        keyboard()
+        shot("today")
+        app.terminate()
+        app.launch()
+        follow("Finish today")                          // so the first answer was remembered
+        for n in 2...7 {
+            see("\(n) of 7")
+            tap("Skip this one")
+            tap(n < 7 ? "Next prompt" : "See your score")
+        }
+        tap("Copy result")
+        XCTAssertTrue(app.webViews.buttons["Copied"].waitForExistence(timeout: 10), "the result wasn’t copied")
+        shot("today-score")
+    }
+
+    func testTopTen() {
+        open("roundup")
+        tap("Start")
+        type("zzqqzzqq\n")
+        see("on the list")
+        sleep(1)
+        shot("top-ten")
+        let stop = app.webViews.buttons["Give up"].firstMatch
+        if !stop.isHittable { app.swipeUp() }
+        stop.tap()
+        see("of 10")                                   // one tap is enough, although the keyboard closes
+        shot("top-ten-end")
+    }
+
+    func testWhichIsRarer() {
+        open("rarer")
+        tap("Start")
+        see("Which would fewer people say?")
+        shot("pair")
+        app.webViews.buttons.element(boundBy: app.webViews.buttons.count - 1).tap()
+        XCTAssertTrue(app.webViews.buttons["Next pair"].waitForExistence(timeout: 10))
+        sleep(1)
+        shot("pair-answered")
     }
 
     func testPassThePhone() {
@@ -74,6 +142,7 @@ final class PlayTests: XCTestCase {
         open("chain")
         tap("Start")
         see("Next word starts with")
+        keyboard()
         shot("chain")
         XCUIDevice.shared.press(.home)
         app.activate()
@@ -84,5 +153,20 @@ final class PlayTests: XCTestCase {
         shot("settings")
         XCTAssertFalse(app.buttons["No limit"].exists, "the time menu opened by itself")
         tap("Close")
+    }
+
+    func testTurningAnIPad() throws {
+        try XCTSkipUnless(iPad, "phones stay upright")
+        open("bullseye")
+        tap("Start")
+        keyboard()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        shot("sideways")
+        let box = app.webViews.textFields.firstMatch
+        XCTAssertTrue(box.exists && box.frame.maxY < app.keyboards.firstMatch.frame.minY, "the box is behind the keyboard")
+        tap("Skip this one")
+        see("Answers by rarity")
+        shot("sideways-results")
     }
 }

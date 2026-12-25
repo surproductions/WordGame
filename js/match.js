@@ -129,6 +129,9 @@ const TURNS = /\b(of|on|off|out|up|away|down)\b/i;
 const turned = (list) => list.slice().sort().join(' ');
 const first = (map, k, v) => { if (k && !map.has(k)) map.set(k, v); };      // better-known answers come first and win
 
+// All prompts' indexes together would take 60 MB, so only the latest few stay in memory.
+const RECENT = 8, recent = [];
+
 /** Finds answers in one prompt's list. Indexes are built when first needed: some lists run to thousands. */
 export class Finder {
   constructor({ id, prompt, names, dictionary, single }) {
@@ -165,6 +168,8 @@ export class Finder {
         }
       });
       this.senses = { whole, short, mixed, sounds, aloud };
+      recent.push(this);
+      if (recent.length > RECENT) recent.shift().senses = null;
     }
     return this.senses;
   }

@@ -306,10 +306,10 @@ function reveal(run, topic, hit, rarity, points, aim, gold) {
 function ending(run, fresh) {
   const score = total(run.results), record = fresh && run.record, max = run.results.length * 100;   // small packs have fewer than seven prompts
   const title = run.day ? E.dayDate(run.day).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) : MODES[run.id].name;
-  const blacks = run.results.filter((r) => r.rarity >= E.BLACK).length, golds = run.results.filter((r) => r.rarity === 100).length;
+  const golds = run.results.filter((r) => r.rarity === 100).length, blacks = run.results.filter((r) => r.rarity >= E.BLACK).length - golds;
   const verdict = run.id === 'common' ? (score >= max * .7 ? 'You know this flock well.' : score < max * .3 ? 'You wandered off on your own.' : 'The flock is still a bit of a mystery.')
     : run.id === 'bullseye' ? (score >= max * .7 ? 'Sharp aim.' : score < max * .3 ? 'Wide of the mark.' : 'Getting closer.')
-    : `${golds ? `${golds} Golden Fleece! ` : ''}${blacks ? `${blacks} black sheep found.` : score < max * .3 ? 'You blend right in.' : 'No black sheep this time.'}`;
+    : `${golds ? `${golds} Golden Fleece${golds > 1 ? 's' : ''}! ` : ''}${blacks ? `${blacks} black sheep found.` : golds ? '' : score < max * .3 ? 'You blend right in.' : 'No black sheep this time.'}`;
   screen(`<section class="sheet"><div class="inner"><h1>${title}</h1><p class="total">${score}<small> / ${max}</small></p>
     <p class="lead-in">${record ? 'Your best yet. ' : ''}${verdict}</p>
     <div class="pair"><button class="go" id="again" type="button">${run.day ? 'Play Rarest' : 'Play again'}</button>${run.day ? '<button class="quiet" id="copy" type="button">Copy result</button>' : ''}<a class="quiet" href="#home">All modes</a></div>
@@ -449,12 +449,12 @@ function party() {
   const handoff = () => {
     const who = names[said.length];
     if (!said.length) warm(topics[round], 300);
-    screen(`<section class="sheet"><div class="inner"><p>Round ${round + 1} of ${topics.length}</p><h1>Pass it to ${esc(who)}</h1><p class="lead-in">Everyone else, look away.</p><button class="go" id="go" type="button">I’m ${esc(who)}</button></div>${flock()}</section>`, started);
+    screen(`<section class="sheet"><div class="inner"><p>Round ${round + 1} of ${topics.length}</p><h1>Pass it to <bdi>${esc(who)}</bdi></h1><p class="lead-in">Everyone else, look away.</p><button class="go" id="go" type="button">I’m ${esc(who)}</button></div>${flock()}</section>`, started);
     $('#go').onclick = ask;
   };
   const ask = () => {
     const topic = topics[round];
-    screen(`<section class="play">${topBar(esc(names[said.length]), '')}<div class="ask"><h1>${topic.prompt}</h1>${answerBox()}<button class="link" id="skip" type="button">Skip</button></div>${flock()}</section>`, started);
+    screen(`<section class="play">${topBar(`<bdi>${esc(names[said.length])}</bdi>`, '')}<div class="ask"><h1>${topic.prompt}</h1>${answerBox()}<button class="link" id="skip" type="button">Skip</button></div>${flock()}</section>`, started);
     $('#a').focus({ preventScroll: true });
     const done = (hit) => { clock.stop(); said.push(hit); said.length < names.length ? handoff() : show(); };
     const clock = startClock(store.seconds, () => done(topic.match($('#a').value)));
@@ -472,7 +472,7 @@ function party() {
     points.forEach((p, i) => { scores[i] += p; });
     const last = ++round === topics.length, high = Math.max(...scores), winners = names.filter((_, i) => scores[i] === high);
     screen(`<section class="sheet"><div class="inner"><p>${topic.prompt}</p><h1>${last ? (winners.length > 1 ? 'It’s a draw' : `${esc(winners[0])} wins`) : 'The answers'}</h1>
-      <ol class="list">${names.map((n, i) => `<li><span>${esc(n)}, ${scores[i]} in total</span><b>${said[i] ? esc(said[i].name) : 'No answer'}${ranks[i] !== null && ranks.filter((r) => r === ranks[i]).length > 1 ? ' (matched)' : ''}</b><strong>+${points[i]}</strong></li>`).join('')}</ol>
+      <ol class="list">${names.map((n, i) => `<li><span><bdi>${esc(n)}</bdi>, ${scores[i]} in total</span><b>${said[i] ? esc(said[i].name) : 'No answer'}${ranks[i] !== null && ranks.filter((r) => r === ranks[i]).length > 1 ? ' (matched)' : ''}</b><strong>+${points[i]}</strong></li>`).join('')}</ol>
       <div class="pair"><button class="go" id="next" type="button">${last ? 'Play again' : 'Next round'}</button>${last ? '<a class="quiet" href="#home">All modes</a>' : ''}</div></div></section>`, last ? null : started);
     play(Math.max(...points) >= E.BLACK ? 'baa' : 'good');
     said = [];
@@ -516,7 +516,11 @@ function route() {
   if ($('#dialog').open) $('#dialog').close();
   if (id === 'daily') daily(E.dayNumber()); else if (MODES[id]) intro(id); else home();
 }
-addEventListener('hashchange', () => { if (ours) ours--; else route(); });
+addEventListener('hashchange', (e) => {
+  if (ours) ours--;
+  else if (losing?.() && !$('#dialog').open) { ours++; location.hash = new URL(e.oldURL).hash; quit(); }     // Back asks first, like Quit; a second Back leaves
+  else route();
+});
 addEventListener('storage', () => { if (homeDay) home(); });       // played in another tab
 document.addEventListener('visibilitychange', () => { if (!document.hidden && homeDay && homeDay !== E.dayNumber()) home(); });
 route();
