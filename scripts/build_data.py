@@ -11,7 +11,7 @@ extra.txt (also by hand), Wikidata (scripts/fetch_wikidata.py), WordNet and a fe
 smaller datasets. "Best known" is how often a name turns up in written English,
 plus how many languages have a page about it.
 """
-import json, math, re, subprocess, sys
+import json, math, re, subprocess, sys, unicodedata
 from difflib import SequenceMatcher
 from pathlib import Path
 from wordfreq import zipf_frequency
@@ -207,7 +207,7 @@ def usable(name, cid):
     if not 2 < len(name) <= 36 or len(name.split()) > (6 if cid in PROPER else 4): return None
     if not re.fullmatch(r"[^\W\d_](?:[^\W_]|[ '&.!?:-])*", name): return None
     if cid not in NUMBERS_OK and re.search(r"\d", name): return None
-    if len(re.sub(r"[^a-z0-9]", "", name.replace("&", "and"))) < 3: return None
+    if len(re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", name).replace("&", "and"))) < 3: return None
     if cid != "subject" and UNWELCOME.search(name): return None
     return None if re.search(r"\b(list|lists|unidentified|unknown|types?|species) of\b|\bsp\.", name) else name
 

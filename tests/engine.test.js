@@ -16,6 +16,7 @@ test('answers are found whatever the spelling', () => {
   assert.equal(said('europe', 'great britain'), 'England');
   assert.equal(said('sea', 'anchovies'), 'anchovy');
   assert.equal(said('capital', 'São Tomé'), 'São Tomé');
+  assert.equal(said('bird', 'tui'), 'tūī');
 });
 test('typos are forgiven, other real words are not', () => {
   assert.deepEqual(topic('wild').match('girafe'), { rank: topic('wild').match('giraffe').rank, name: 'giraffe', typo: true, kind: false });
