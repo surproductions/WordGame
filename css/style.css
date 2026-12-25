@@ -112,7 +112,7 @@ legend{font-weight:600;padding:0;margin:0 auto 10px}
 .answer{display:grid;gap:12px;width:100%;max-width:440px;margin-top:var(--gap)}
 .answer input,.names input{width:100%;border-radius:29px;border:3px solid var(--ink);background:var(--card);padding:0 22px;font-size:19px;font-weight:600;text-align:center}
 .names input{font-size:17px}
-.answer input,.answer .go{height:var(--box);width:100%;margin:0;border-radius:29px}
+.answer input,.answer .go{height:var(--box);min-height:0;width:100%;margin:0;border-radius:29px}
 .answer input:focus-visible{outline:none;border-color:var(--tag)}
 .answer .go:focus-visible{outline-offset:-6px;outline-color:var(--tag-ink)}
 .msg{font-weight:600;margin-top:14px;max-width:100%;overflow-wrap:anywhere}.msg:empty{margin:0}
@@ -122,7 +122,7 @@ legend{font-weight:600;padding:0;margin:0 auto 10px}
 @media(pointer:coarse){.quick .answer:focus-within .go{display:none}}      /* the keyboard has its own go key, and the board needs the room */
 @media(max-height:790px){.ask{--gap:18px;--box:52px;margin-top:20px}.ask h1{font-size:clamp(26px,6vw,40px)}}      /* leave room for the message above a phone's keyboard */
 @media(max-height:700px){.ask{--gap:14px;--box:48px;margin-top:14px}.ask h1{font-size:clamp(24px,6vw,34px)}.answer{gap:8px}.msg{margin-top:8px}.ask .link{margin-top:2px}}
-@media(pointer:coarse) and (orientation:landscape) and (max-height:830px){.ask{--gap:12px;--box:48px;margin-top:10px;width:min(100% - 32px,960px)}.ask h1{font-size:32px}.answer{gap:8px}.msg{margin-top:8px}.play .ask .scale{margin:24px 0 19px}.ask .board{max-width:680px}.play .ask .chain{font-size:52px}.answer:focus-within .go{display:none}}      /* a tablet on its side keeps only 300px above the keyboard */
+@media(pointer:coarse) and (orientation:landscape) and (max-height:830px){.ask{--gap:12px;--box:48px;margin-top:6px;width:min(100% - 32px,960px)}.ask h1{font-size:30px}.answer{gap:8px}.msg{margin-top:6px}.play .ask .scale{margin:22px 0 18px}.ask .board{max-width:680px}.play .ask .chain{font-size:52px}.answer:focus-within .go{display:none}}      /* a tablet on its side keeps only 284px above the keyboard */
 @media(pointer:coarse) and (max-height:700px){.ask:has(.scale) .answer:focus-within .go{display:none}}      /* the target takes the button's room on a small phone */
 .shake{animation:shake .35s}
 @keyframes shake{25%{translate:-8px}75%{translate:8px}}

@@ -109,7 +109,10 @@ final class PlayTests: XCTestCase {
         sleep(1)
         shot("top-ten")
         let stop = app.webViews.buttons["Give up"].firstMatch
-        if !stop.isHittable { app.swipeUp() }
+        // Under the keyboard at first, and a tap there would type a letter.
+        for _ in 0..<4 where stop.frame.maxY > app.keyboards.firstMatch.frame.minY - 55 { app.webViews.firstMatch.swipeUp() }
+        sleep(1)
+        XCTAssertLessThan(stop.frame.maxY, app.keyboards.firstMatch.frame.minY - 45, "can’t scroll to Give up")
         stop.tap()
         see("of 10")                                   // one tap is enough, although the keyboard closes
         shot("top-ten-end")
