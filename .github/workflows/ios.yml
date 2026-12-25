@@ -33,7 +33,7 @@ jobs:
             xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b >/dev/null
             TEST_RUNNER_DEVICE=$name xcodebuild test -project ios/BlackSheep.xcodeproj -scheme BlackSheep \
               -destination "id=$id" -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO > $log 2>&1 || { bad=1; echo "FAILED on $name"; }
-            grep -E "^Test Case .*(passed|failed|skipped)|error: " $log
+            grep -E "^WARM-UP|^Test Case .*(passed|failed|skipped)|error: " $log
             xcrun simctl shutdown "$id"; xcrun simctl delete "$id"
           done
           exit $bad

@@ -7,6 +7,24 @@ final class PlayTests: XCTestCase {
     let device = ProcessInfo.processInfo.environment["DEVICE"] ?? "phone"
     var iPad: Bool { device == "ipad" }
 
+    /// A simulator that has only just started can take over a minute to open its first app, draws its web page late
+    /// and drops taps. So open the game once and wait until it answers; the tests then judge the game, not the start-up.
+    override class func setUp() {
+        super.setUp()
+        let app = XCUIApplication(), began = Date()
+        app.launchArguments = ["-host", "localhost", "-start", "chain"]
+        app.launch()
+        let start = app.webViews.buttons["Start"].firstMatch
+        let drawn = start.waitForExistence(timeout: 180)
+        print("WARM-UP first page drawn: \(drawn), after \(Int(-began.timeIntervalSinceNow)) s")
+        for attempt in 1...4 where start.exists {
+            start.tap()
+            let answered = app.webViews.textFields.firstMatch.waitForExistence(timeout: 20)
+            print("WARM-UP tap \(attempt) answered: \(answered)")
+            if answered { break }
+        }
+        app.terminate()
+    }
     override func setUp() { continueAfterFailure = false }
     override func tearDown() {
         if (testRun?.failureCount ?? 0) > 0 { shot("failed-" + name.filter { $0.isLetter }) }
