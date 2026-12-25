@@ -110,7 +110,12 @@ final class PlayTests: XCTestCase {
         shot("top-ten")
         let stop = app.webViews.buttons["Give up"].firstMatch
         // Under the keyboard at first, and a tap there would type a letter.
-        for _ in 0..<4 where stop.frame.maxY > app.keyboards.firstMatch.frame.minY - 55 { app.webViews.firstMatch.swipeUp() }
+        for _ in 0..<4 where stop.frame.maxY > app.keyboards.firstMatch.frame.minY - 55 {
+            // Drag the board itself; a plain swipe can start on the keyboard.
+            let corner = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX
+            corner.withOffset(CGVector(dx: x, dy: app.keyboards.firstMatch.frame.minY - 80))
+                .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: x, dy: 150)))
+        }
         sleep(1)
         XCTAssertLessThan(stop.frame.maxY, app.keyboards.firstMatch.frame.minY - 45, "can’t scroll to Give up: \(app.webViews.firstMatch.debugDescription)")
         shot("top-ten-scrolled")
@@ -159,12 +164,34 @@ final class PlayTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
         sleep(3)                                       // a tap while the app is still coming back is lost
         XCTAssertTrue(app.webViews.buttons["Quit"].waitForExistence(timeout: 20) || app.webViews.buttons["Home"].exists)
-        tap("Settings")
-        see("Time for each prompt")
+        openSettings()
         sleep(1)
         shot("settings")
         XCTAssertFalse(app.buttons["No limit"].exists, "the time menu opened by itself")
         tap("Close")
+    }
+
+    /// One tap is enough for the buttons at the top, although the keyboard is open.
+    func testTopButtonsWhileTyping() {
+        open("roundup")
+        tap("Start")
+        type("abc")
+        openSettings()
+        tap("Close")
+        XCTAssertEqual(app.webViews.textFields.firstMatch.value as? String, "abc")
+        app.webViews.textFields.firstMatch.tap()
+        keyboard()
+        tap("Quit")
+        see("Say what the rest of the flock")
+    }
+
+    func openSettings(line: UInt = #line) {
+        tap("Settings", line: line)
+        let title = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Time for each prompt'")).firstMatch
+        if title.waitForExistence(timeout: 6) { return }
+        shot("settings-ignored")
+        tap("Settings", line: line)
+        XCTFail("Settings ignored the first tap; the second " + (title.waitForExistence(timeout: 6) ? "worked" : "was ignored too"), line: line)
     }
 
     func testTurningAnIPad() throws {

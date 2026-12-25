@@ -529,8 +529,8 @@ visualViewport?.addEventListener('resize', () => {
   const hidden = document.documentElement.clientHeight - visualViewport.height * visualViewport.scale;
   document.body.style.cssText = hidden > 80 ? `min-height:calc(100% + ${hidden}px);padding-bottom:${hidden}px` : '';
 });
-// Buttons under the box leave the cursor in it, so the keyboard stays up and nothing moves while you tap.
-document.addEventListener('mousedown', (e) => { if (e.target.closest('.ask button') && document.activeElement === $('#a')) e.preventDefault(); });
+// Buttons leave the cursor in the box, so the keyboard stays up while you tap. If it closed first, iOS could lose the tap.
+document.addEventListener('mousedown', (e) => { if (e.target.closest('.ask button, header button') && document.activeElement === $('#a')) e.preventDefault(); });
 document.addEventListener('click', (e) => {
   const link = e.target.closest('a[href^="#"]');
   if (link && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(link.hash); }
