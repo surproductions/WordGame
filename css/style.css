@@ -29,14 +29,14 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;pad
 .brand .sheep{width:38px}
 nav{display:flex;flex-wrap:wrap;justify-content:flex-end}
 nav button{padding:0 10px;font-weight:600;font-size:15px;white-space:nowrap}
-nav button:hover{text-decoration:underline;text-underline-offset:4px}
+@media(hover:hover){nav button:hover{text-decoration:underline;text-underline-offset:4px}}
 main{flex:1;display:flex;flex-direction:column}
 .wait{padding:20vh 16px;text-align:center;background:var(--sky);flex:1}
 
 .go{background:var(--tag);color:var(--tag-ink);font-weight:800;font-size:17px;padding:0 24px;min-height:52px;border-radius:26px;box-shadow:0 4px 0 #b83f0c;white-space:nowrap}
-.go:hover{filter:brightness(1.06)}.go:active{transform:translateY(3px);box-shadow:0 1px 0 #b83f0c}
+@media(hover:hover){.go:hover{filter:brightness(1.06)}}.go:active{transform:translateY(3px);box-shadow:0 1px 0 #b83f0c}
 .quiet{font-weight:600;padding:0 16px;border-radius:22px;background:var(--card);border:2px solid var(--line)}
-.quiet:hover{border-color:var(--ink)}
+@media(hover:hover){.quiet:hover{border-color:var(--ink)}}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center}
 
 /* home */
@@ -69,7 +69,7 @@ main{flex:1;display:flex;flex-direction:column}
 .field p{margin-top:6px;max-width:30ch}
 .field small{font-size:14px;font-weight:600;margin-top:auto;padding-top:14px;position:relative;z-index:1}
 .field .pic{position:absolute;right:12px;bottom:10px;display:flex;align-items:flex-end;transition:translate .2s}
-.field:hover .pic{translate:0 -6px}
+@media(hover:hover){.field:hover .pic{translate:0 -6px}}
 .pic .sheep{width:46px;margin-left:-16px}.pic .big{width:82px}
 footer{padding:26px max(5vw,16px) 34px;color:#e9f3e4;font-size:15px;text-align:center}
 footer p{max-width:68ch;margin:auto}footer a{color:inherit}
@@ -163,7 +163,7 @@ legend{font-weight:600;padding:0;margin:0 auto 10px}
 .board span{overflow-wrap:anywhere;line-height:1.2}
 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:100%}
 .duo button{background:var(--card);border:3px solid var(--ink);border-radius:22px;padding:22px 12px;min-height:150px;font:800 clamp(22px,4.5vw,34px)/1.1 var(--head);overflow-wrap:anywhere}
-.duo button:hover:enabled{border-color:var(--tag)}
+@media(hover:hover){.duo button:hover:enabled{border-color:var(--tag)}}
 .duo button:disabled{cursor:default;opacity:1;color:inherit}
 .duo small{display:block;font:600 15px/1.4 Figtree,system-ui,sans-serif;margin-top:10px}.duo small:empty{display:none}
 .after{display:grid;gap:12px;align-content:start;width:100%;max-width:440px;margin-top:14px;min-height:calc(var(--box) + 36px);font-weight:700}
@@ -225,7 +225,7 @@ nav button{padding:0 7px;font-size:14px}.brand{font-size:0;gap:0}
 /* ---------- header and quit ---------- */
 header{position:sticky;top:0;z-index:2000;min-height:60px}
 #quit{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px 0 13px;border-radius:22px;background:var(--card);border:2px solid var(--line);font-weight:700;font-size:16px;flex:none}
-#quit[hidden]{display:none}#quit svg{width:15px;height:15px}#quit:hover{border-color:var(--ink)}
+#quit[hidden]{display:none}#quit svg{width:15px;height:15px}@media(hover:hover){#quit:hover{border-color:var(--ink)}}
 #quit:not([hidden])~.brand{margin-right:auto;margin-left:8px}
 @media(max-width:900px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){#quit:not([hidden])~.brand{display:none}.fields{grid-template-columns:minmax(0,1fr)}.chips:not(.days){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.chips label{width:auto}.chips label:first-child:nth-last-child(odd){grid-column:1/-1}fieldset{width:100%}}

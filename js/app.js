@@ -530,6 +530,29 @@ visualViewport?.addEventListener('resize', () => {
   document.body.style.cssText = hidden > 80 ? `min-height:calc(100% + ${hidden}px);padding-bottom:${hidden}px` : '';
 });
 // Buttons leave the cursor in the box, so the keyboard stays up while you tap. If it closed first, iOS could lose the tap.
+/**
+ * iOS now and then shows a button as touched but never sends its click. If none arrives soon after a finger
+ * lifts off the button it went down on, press it here. A click that turns up after that is dropped, so it can't
+ * land on whatever is on screen by then.
+ */
+let finger = null, owed = 0, pressed = 0;
+document.addEventListener('touchstart', (e) => {
+  const t = e.changedTouches[0], button = e.target.closest?.('button');
+  pressed = 0;                                       // a new tap counts
+  finger = e.touches.length === 1 && button ? { button, x: t.clientX, y: t.clientY, at: e.timeStamp } : null;
+}, { passive: true });
+document.addEventListener('touchcancel', () => { finger = null; }, { passive: true });
+document.addEventListener('touchend', (e) => {
+  const f = finger, t = e.changedTouches[0]; finger = null;
+  if (!f || e.timeStamp - f.at > 500 || Math.hypot(t.clientX - f.x, t.clientY - f.y) > 10) return;
+  clearTimeout(owed);
+  owed = setTimeout(() => { if (f.button.isConnected && !f.button.disabled) { pressed = performance.now(); f.button.click(); } }, 350);
+}, { passive: true });
+document.addEventListener('click', (e) => {
+  if (!e.isTrusted) return;
+  clearTimeout(owed);
+  if (pressed && performance.now() - pressed < 700) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
 document.addEventListener('mousedown', (e) => { if (e.target.closest('.ask button, header button') && document.activeElement === $('#a')) e.preventDefault(); });
 document.addEventListener('click', (e) => {
   const link = e.target.closest('a[href^="#"]');
