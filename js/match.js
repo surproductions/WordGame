@@ -114,14 +114,16 @@ export function distance(a, b, max = 2) {
 /* ---------- one prompt at a time ---------- */
 
 // Prompts whose answers are names. "Hillary Clinton" is no kind of Clinton, though a red onion is an onion.
-const NAMES = new Set('country europe africa capital city president shakespeare greek superhero videogame boardgame disney carbrand shop element'.split(' '));
+const NAMES = new Set('country europe africa capital city president shakespeare greek superhero videogame boardgame disney carbrand shop element asia uscity landmark island river language fastfood film tvshow band cartoon famous cat dinosaur'.split(' '));
 // Prompts where the start of an answer says enough: a Snickers bar is a Snickers, and reading a book is reading.
-const STARTS = new Set('candy shop carbrand boardgame videogame dog subject fear winter trait'.split(' '));
+const STARTS = new Set('candy shop carbrand boardgame videogame dog subject fear winter trait fastfood film cat hobby'.split(' '));
 // Words that add nothing to an answer, besides the ones in the prompt itself.
 const SPARE = {
   boardgame: 'game', videogame: 'game', disney: 'movie film cartoon', greek: 'god goddess titan', shop: 'store', city: 'state', capital: 'city',
   icecream: 'flavor sorbet gelato swirl ripple crunch', superhero: 'hero', country: 'republic', trait: 'take have go do get', fear: 'being getting going fear scared', dance: 'dancing',
   sport: 'game match ball playing play', subject: 'class lesson studies', sandwich: 'slice', job: 'job worker', herb: 'powder leaf seed flake stick ground dried fresh', shakespeare: 'king', fruit: 'fruit', veg: 'veg veggie',
+  cat: 'cat kitten', pet: 'pet', soup: 'soup cream', pasta: 'pasta', film: 'movie film', tvshow: 'show series programme program', band: 'group band', island: 'island isle islands', river: 'river', language: 'language', asia: 'republic',
+  fastfood: 'restaurant fast food', hobby: 'hobby playing play doing going', myth: 'creature monster', cartoon: 'cartoon', noise: 'noise sound', hospital: 'hospital', dinosaur: 'dinosaur', uscity: 'city', airport: 'airport',
 };
 const MEASURE = /^(?:(?:an?|the|some|my) )?(?:\w+ )?(?:glass|cup|mug|bottle|bowl|slice|piece|pair|pack|packet|box|can|tin|bag|bar|plate|loaf|jar|tube|roll|set|bit|bunch|pile|lot|stick|type|kind|sheet|fear)(?:e?s)? of (.+)$/i;
 // "Turn the lights off" is "turn off the lights", but pickled cheese isn't cheese and pickle.

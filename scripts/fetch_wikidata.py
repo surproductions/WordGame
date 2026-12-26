@@ -18,6 +18,7 @@ def kind(*q): return " UNION ".join("{%s}" % (KIND % i) for i in q)
 def sort(*q): return " UNION ".join("{%s}" % (SORT % (i, i)) for i in q)
 def species(q): return f"?x wdt:P171* wd:{q}; wdt:P1843 ?common. FILTER(LANG(?common)='en')"
 def group(*names): return "VALUES ?g {%s} ?top wdt:P225 ?g. ?x wdt:P171* ?top; wdt:P1843 ?common. FILTER(LANG(?common)='en')" % " ".join(f'"{n}"' for n in names)
+def genus(*names): return "VALUES ?g {%s} ?top wdt:P225 ?g. ?x wdt:P171* ?top; wdt:P105 wd:Q34740." % " ".join(f'"{n}"' for n in names)
 def direct(*q): return " UNION ".join("{?x wdt:P31 wd:%s}" % i for i in q)
 
 
@@ -59,6 +60,28 @@ LISTS = {
     "vehicle": (sort("Q42889"), 2, 4000),
     "carbrand": (kind("Q786820"), 3, 3000),
     "disney": ("VALUES ?studio {wd:Q191224 wd:Q127552 wd:Q1047410} ?x wdt:P272 ?studio; wdt:P31/wdt:P279* wd:Q11424.", 3, 2000),
+    "cat": (kind("Q43577"), 1, 500),
+    # Named groups, because "every theropod that isn't a bird" takes Wikidata too long.
+    "dinosaur": (genus("Sauropodomorpha", "Thyreophora", "Ornithopoda", "Marginocephalia", "Ceratosauria", "Tyrannosauroidea", "Allosauroidea", "Megalosauroidea", "Ornithomimosauria",
+                       "Therizinosauria", "Oviraptorosauria", "Dromaeosauridae", "Troodontidae", "Compsognathidae", "Coelophysoidea", "Alvarezsauria"), 3, 2500),
+    "pterosaur": (genus("Pterosauria", "Plesiosauria", "Ichthyosauria", "Mosasauridae"), 4, 500),
+    "fish": (group("Actinopterygii", "Actinopteri", "Chondrichthyes", "Dipnoi", "Coelacanthiformes", "Myxini"), 0, 9000),
+    "reptile": (group("Squamata", "Testudines", "Crocodilia", "Rhynchocephalia", "Amphibia"), 0, 6000),
+    "myth": (direct("Q2239243", "Q24336068") + " UNION {?x wdt:P279 wd:Q2239243}", 3, 2000),
+    "language": (direct("Q34770", "Q33742", "Q1288568"), 12, 3000),
+    "island": (kind("Q23442"), 15, 3000),
+    "river": (direct("Q4022"), 15, 3000),
+    "uscity": ("?x wdt:P31/wdt:P279* wd:Q1093829.", 20, 3000),
+    "attraction": (direct("Q570116", "Q4989906", "Q839954", "Q12280", "Q23413", "Q33506", "Q207694", "Q12518", "Q483110", "Q39614", "Q16560"), 25, 3000),
+    "dessert": (sort("Q182940", "Q13276", "Q13270"), 1, 2500),
+    "soup": (sort("Q41415"), 1, 1200),
+    "pasta": (sort("Q178"), 1, 800),
+    "fastfood": (kind("Q18534542"), 1, 2500),
+    "film": (direct("Q11424", "Q29168811", "Q202866", "Q229390", "Q24856"), 17, 9000),
+    "tvshow": ("?x wdt:P31/wdt:P279? wd:Q5398426.", 14, 5000),
+    "band": (direct("Q215380", "Q5741069", "Q216337", "Q641066", "Q9212979", "Q56816954"), 10, 5000),
+    "cartoon": (kind("Q15711870"), 4, 3000),
+    "hobby": (direct("Q47728"), 1, 2000),
     "sport": (sort("Q31629") + " UNION {?x wdt:P31 wd:Q31629}", 1, 3000),
 }
 

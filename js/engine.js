@@ -27,6 +27,9 @@ export class Words {
 // Playable, but never put on screen as an example.
 const COARSE = /whor|slut|rapi(s|n)|rape[dr]?$|negr|nazi|bitch|fag|nigg|cunt|shit|fuck|dyke|tard|porn|penis|vagin|sex/;
 
+// Dailies before this day were dealt from the first 54 topics. They stay as they were played.
+const MORE_FROM = 27, FIRST_TOPICS = 54;
+
 const RULES = [
   ['Name a word that starts with “qu”', /^qu/],
   ['Name a word that starts with “kn”', /^kn/],
@@ -190,7 +193,7 @@ export class Library {
 
   /** The same seven prompts for everybody on a given day; five topics, two word prompts. */
   daily(day) {
-    const deal = (count, per, salt) => {
+    const deal = (count, per, salt) => {                 // topics.length may only grow by appending, with a new date above
       const out = [], perDeck = Math.floor(count / per), deck = Math.floor(day / perDeck);
       const cards = (n) => shuffle([...Array(count).keys()], rng(`${salt}-${n}`)), order = cards(deck);
       if (deck) {                          // a new deck can't open with yesterday's prompts
@@ -200,7 +203,7 @@ export class Library {
       for (let i = 0; i < per; i++) out.push(order[(day % perDeck) * per + i]);
       return out;
     };
-    const t = deal(this.topics.length, 5, 'topics').map((i) => this.topics[i]);
+    const t = deal(day < MORE_FROM ? FIRST_TOPICS : this.topics.length, 5, day < MORE_FROM ? 'topics' : 'all953').map((i) => this.topics[i]);
     const w = deal(this.rules.length, 2, 'words').map((i) => this.word(i));
     return [t[0], t[1], w[0], t[2], t[3], w[1], t[4]];
   }

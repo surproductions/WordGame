@@ -40,7 +40,7 @@ const fetchWords = () => loading ??= (async () => {
       const { done, value } = await reader.read();
       if (done) return text;
       got += value.length; text += decoder.decode(value, { stream: true });
-      const w = $('#bytes'); if (w) w.textContent = `${(got / 1e6).toFixed(1)} MB of about 5.4 MB`;
+      const w = $('#bytes'); if (w) w.textContent = `${(got / 1e6).toFixed(1)} MB of about 7.2 MB`;
     }
   };
   const [cats, words] = await Promise.all([read('data/categories.json'), read('data/words.txt')]);

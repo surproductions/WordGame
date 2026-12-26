@@ -21,11 +21,11 @@ MODS = Path(sys.argv[1]).resolve() / "node_modules"
 CORPORA = MODS / "corpora" / "data"
 
 GROUPS = {
-    "Animals": "farm wild bird sea insect dog",
-    "Food and drink": "fruit veg pizza icecream breakfast cheese herb drink sandwich candy",
-    "Places": "country europe africa capital city beach space",
-    "Pop culture": "boardgame videogame superhero disney carbrand shop dance greek shakespeare president sport instrument",
-    "Everyday": "job kitchen bathroom school garage clothes colour flower tree body vehicle shape subject element winter round fear pocket trait",
+    "Animals": "farm wild bird sea insect dog cat pet dinosaur fish reptile flying safari stripes baby australia famous woods night cold noise myth",
+    "Food and drink": "fruit veg pizza icecream breakfast cheese herb drink sandwich candy dessert fastfood soup pasta",
+    "Places": "country europe africa capital city beach space asia uscity landmark island river language airport",
+    "Pop culture": "boardgame videogame superhero disney carbrand shop dance greek shakespeare president sport instrument film tvshow band cartoon",
+    "Everyday": "job kitchen bathroom school garage clothes colour flower tree body vehicle shape subject element winter round fear pocket trait hobby suitcase yellow wheels hospital",
 }
 TAILS = {
     "sea": [("foods/fish", "fish"), ("foods/shellfish", "shellfish")],
@@ -87,17 +87,48 @@ MORE = {
     "subject": "wd:subject",
     "space": "wd:moon wd:constellation wn:celestial_body.1",
     "beach": "wn:mollusk.1 wn:crustacean.1",
+    "cat": "wd:cat wn:domestic_cat.1",
+    "pet": "top:dog top:cat top:fish",
+    "dinosaur": "wd:dinosaur wd:pterosaur",
+    "fish": "wd:fish wd:shark wn:fish.1",
+    "reptile": "wd:reptile wn:reptile.1 wn:amphibian.3",
+    "flying": "top:bird top:insect wn:bird.1",
+    "myth": "wd:myth",
+    "language": "wd:language",
+    "island": "wd:island",
+    "river": "wd:river",
+    "uscity": "wd:uscity",
+    "landmark": "wd:attraction",
+    "dessert": "wd:dessert top:icecream wn:dessert.1",
+    "soup": "wd:soup wn:soup.1",
+    "pasta": "wd:pasta",
+    "fastfood": "wd:fastfood",
+    "film": "wd:film top:disney",
+    "tvshow": "wd:tvshow",
+    "band": "wd:band",
+    "cartoon": "wd:cartoon",
+    "hobby": "wd:hobby top:sport top:dance wd:sport",
+    "suitcase": "top:clothes wd:clothes wn:toiletry.1",
+    "wheels": "wn:wheeled_vehicle.1 top:carbrand",
     "fear": "top:wild top:insect top:sea",
 }
-NUMBERS_OK = {"videogame", "boardgame", "disney"}
+TITLES = {"film", "tvshow", "band"}          # names with commas, dashes, digits and many words
+NUMBERS_OK = {"videogame", "boardgame", "disney"} | TITLES
 
-PROPER = set("dog candy country europe africa capital city shop greek shakespeare president boardgame videogame superhero disney carbrand".split())
+PROPER = set("dog candy country europe africa capital city shop greek shakespeare president boardgame videogame superhero disney carbrand cat famous".split())
+KEEP_CASE = set("myth asia uscity landmark island river language fastfood film tvshow band cartoon".split())   # written as on Wikidata: McDonald's
+PROPER |= KEEP_CASE
 SMALL = set("a an and as at by d for from in it of on or the to with".split())
 CAPS = set("usa uk bmw mg vw gmc byd ds tvr gta cs2 csgo wow fifa jfk fdr lbj jqa cvs rei ikea asda jd tk tj wh drc dr dc hw us ii iii iv v vi viii co-op h&m b&q m&s m&ms".split()) - {"co-op", "dr", "us", "wow"}
 
 
-def title(s):
+cased = {"ac/dc": "AC/DC", "acdc": "AC/DC", "run-dmc": "Run-DMC", "n.w.a": "N.W.A", "e.t.": "E.T.", "r.e.m.": "R.E.M.", "rem": "REM", "mcfly": "McFly", "bts": "BTS", "abba": "ABBA", "tlc": "TLC",
+         "wall-e": "WALL-E", "m*a*s*h": "M*A*S*H", "u2": "U2", "qi": "QI", "a&w": "A&W", "gbk": "GBK", "f1": "F1", "snl": "SNL", "html": "HTML", "sql": "SQL", "php": "PHP", "us virgin islands": "US Virgin Islands", "ncis": "NCIS", "csi": "CSI", "svu": "SVU", "er": "ER", "kfc": "KFC", "tgi fridays": "TGI Fridays", "ihop": "IHOP", "elo": "ELO", "omd": "OMD", "abc": "ABC", "jls": "JLS", "mgmt": "MGMT", "inxs": "INXS", "nsync": "NSYNC", "zz top": "ZZ Top", "ub40": "UB40", "cn tower": "CN Tower", "bbc breakfast": "BBC Breakfast", "tmnt": "TMNT", "c-3po": "C-3PO", "exo": "EXO"}
+
+
+def title(s, cid):
     """"the lion king" to "The Lion King", for answers that are names."""
+    if cid in KEEP_CASE and s in cased: return cased[s]
     words = s.split(" ")
     def one(i, w):
         if w == "m&ms": return "M&Ms"
@@ -150,11 +181,12 @@ def strings(node):
 
 def tail(cid):
     """Names from small public lists, each with the other names it goes by."""
-    if cid in ("country", "europe", "africa", "capital"):
+    if cid in ("country", "europe", "africa", "asia", "capital"):
         for c in json.loads((MODS / "world-countries" / "countries.json").read_text()):
             if not (c.get("independent") or c["cca2"] in ("TW", "PS", "XK")): continue
             if cid == "europe" and c["region"] != "Europe": continue
             if cid == "africa" and c["region"] != "Africa": continue
+            if cid == "asia" and c["region"] != "Asia": continue
             if cid == "capital": yield from ([n] for n in c["capital"])
             else: yield [c["name"]["common"], c["name"]["official"], *(n for n in c["altSpellings"] if len(n) > 2)]
     for path, field in TAILS.get(cid, []):
@@ -203,9 +235,14 @@ UNWELCOME = re.compile(r"\b(nazis?|neo-nazi|anti-nazi|nazi hunter|hitler\w*|swas
 
 def usable(name, cid):
     """Tidies a name from a dataset, or returns None if nobody would type it."""
-    name = " ".join(re.sub(r"\(.*?\)", "", name).replace("’", "'").split()).lower()
-    if not 2 < len(name) <= 36 or len(name.split()) > (6 if cid in PROPER else 4): return None
-    if not re.fullmatch(r"[^\W\d_](?:[^\W_]|[ '&.!?:-])*", name): return None
+    named = cid in TITLES
+    name = re.sub(r"\(.*?\)", "", name).replace("’", "'")
+    if named: name = re.sub(r"[,*]", "", name).replace("–", "-").replace("/", " ")
+    written = " ".join(name.split())
+    name = written.lower()
+    if not 2 < len(name) <= (60 if named else 36) or len(name.split()) > (10 if named else 6 if cid in PROPER else 4): return None
+    if cid in KEEP_CASE and written != name: cased.setdefault(name, written)
+    if not re.fullmatch(("" if named else r"(?!\d)") + r"[^\W_](?:[^\W_]|[ '&.!?:-])*", name): return None
     if cid not in NUMBERS_OK and re.search(r"\d", name): return None
     if len(re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", name).replace("&", "and"))) < 3: return None
     if cid != "subject" and UNWELCOME.search(name): return None
@@ -217,10 +254,10 @@ def alike(a, b):
     return min(len(a), len(b)) > 6 and SequenceMatcher(None, a, b).ratio() > .9
 
 
-def fame(name, links):
+def fame(name, links, cid):
     """Sorts what comes after the hand-ranked head. Scores stop rising 400 places down, so the order matters."""
     often = zipf_frequency(name, "en")
-    if links is None: return 6 + 0.3 * often  # picked by hand: about as well known as something with 40 Wikipedia pages
+    if links is None: return (9 if cid in KEEP_CASE else 6) + 0.3 * often  # picked by hand: about as well known as something with 40 Wikipedia pages, or for the long lists of names, ahead of them
     return 1.5 * math.log1p(links) + 0.5 * often if links else 1.2 * often
 
 
@@ -229,9 +266,20 @@ def nickname(name):
     return len(name) > 3 and (" " in name or zipf_frequency(name, "en") < 3.6)
 
 
-NOT = {"wild": "human man people person woman pig goat sheep cattle cow horse donkey cat dog mule ox livestock mammal reptile".split(), "drink": ["most", "spirit"], "breakfast": ["host"], "bird": ["pigeons and doves"], "sea": ["cetaceans"],
+NOT = {"flying": "penguin ostrich emu kiwi rhea cassowary dodo flea louse silverfish springtail caterpillar booklouse chick nestling hatchling".split() + ["bed bug", "stick insect", "emperor penguin", "king penguin", "elephant bird", "great auk", "flightless bird", "ratite", "game bird", "night bird", "new world chat", "old world chat", "new world jay", "old world jay", "layer", "pen", "poll", "spring chicken", "bird of passage", "coastal diving bird", "cock of the rock", "wading bird", "aquatic bird", "wildfowl", "moa", "kakapo", "archaeopteryx"],
+       "reptile": ["anuran", "scaled reptiles", "typical sea turtles", "amphibians", "urodele", "batrachian", "salientian"], "fish": ["ray-finned fishes", "eels and morays", "mackerel sharks", "fish-shark"],
+       "dessert": ["head cheese", "haggis", "aspic", "congee", "yorkshire pudding", "white pudding", "black pudding", "sacramental bread", "first communion", "rusk", "gingerbread human", "batter"],
+       "pasta": ["spring roll", "dim sum", "manti", "pierogi", "pelmeni", "empanada", "egg tart", "wonton", "dango", "baozi", "jiaozi", "mandu", "cha siu bao", "ba-wan", "shrimp toast", "har gow", "chebureki", "rice noodle roll", "tofu skin roll", "crab rangoon",
+                 "popiah", "uszka", "khuushuur", "shumai", "songpyeon", "kenkey", "eo-mandu", "kreplach", "gujia", "pamonha", "garlic chives pocket", "nikuman", "salteña", "siopao", "shengjian mantou", "red bean paste bun", "foi thong", "sebada", "hot snack",
+                 "chichi dango", "galician empanada", "shui jiao", "tangbao", "bánh cuốn", "kalduny", "banana pasta", "varenyky", "chicken feet", "turkish mantı", "xiaolongbao", "momo", "gyoza"],
+       "island": ["hong kong international airport", "great barrier reef", "federated states of micronesia"], "language": ["american english", "australian english", "british english", "standard chinese", "modern greek", "body language"],
+       "hobby": ["olympic sport", "ball game", "combat sport", "shooting sports", "water sport", "motorcycle sport", "competitive swimming"], "band": ["on a friday"], "film": ["bad cat"], "landmark": ["auschwitz", "ur", "salt", "dead cities"],
+       "myth": ["buraq", "war in heaven", "the beast", "melek taus", "household deity or spirit", "purusha", "angel of death", "beast from the sea", "beast from the earth", "panther", "trojan war", "kurukshetra war", "titanomachy", "rape of the sabine women", "seven against thebes", "lučan war", "azrael", "easter bunny"],
+       "cartoon": ["darth vader", "princess leia", "yoda", "obi-wan kenobi", "palpatine", "c-3po", "padmé amidala", "gollum", "smaug", "count dracula", "santa claus", "captain james kirk", "chewbacca", "conan the barbarian", "king kong", "zorro", "robin hood"],
+       "tvshow": ["go dog. go!"], "wheels": ["machine gun", "used-car", "club car", "great wall", "ordinary", "technical", "trap", "carrier", "iron horse", "electric", "noble", "compact", "smart", "seat", "switch engine", "tracked vehicle", "motor vehicle"], "wild": "human man people person woman pig goat sheep cattle cow horse donkey cat dog mule ox livestock mammal reptile".split(), "drink": ["most", "spirit"], "breakfast": ["host"], "bird": ["pigeons and doves"], "sea": ["cetaceans"],
        "insect": ["don hugo"], "instrument": "top microphone multimedia loudspeaker soprano string".split(),
        "clothes": ["umbrella", "tattoo", "shield", "medal", "pipe", "lighter", "opium pipe"],
+       "suitcase": ["umbrella hat", "tattoo", "shield", "medal", "pipe", "opium pipe", "button", "crown", "armour", "armor", "space suit", "vestiture"],
        "kitchen": ["american", "service", "swiss", "blood", "poison", "petrol", "goat", "blue cheese", "philadelphia"],
        "pizza": ["american", "goat", "philadelphia"], "sandwich": ["goat", "raw meat"],
        "body": ["pin", "right", "left", "animal foot", "animal leg", "bird's foot", "webfoot", "stick"],
@@ -240,11 +288,17 @@ NOT = {"wild": "human man people person woman pig goat sheep cattle cow horse do
               + ["public relations", "water dog", "yard bird", "top banana", "weekend warrior", "lame duck", "brass hat", "cannon fodder", "raw recruit", "persona grata", "persona non grata", "profit taker", "double dipper", "straight man", "section man", "point man", "city father"]}
 
 
+# Words some lists add and others leave off: the Amazon River is the Amazon.
+EXTRA = {"river": r"\briver\b", "soup": r"\bsoup\b|^cream of\b", "cat": r"\bcat\b", "island": r"\bislands?\b|^isle of\b|^republic of\b", "language": r"\blanguage\b", "uscity": r"^city( and borough)? of\b",
+         "fastfood": r"\b(restaurants?|coffee|subs|hamburgers|pizza|bagels|china bistro|the)\b", "landmark": r"\b(the|museum)\b", "dessert": r"\bdessert\b"}
+PLAIN_NAMES = {"cartoon"}                     # Tom Cat is Tom
+
 # Different things, though the matcher reads them alike.
 APART = {"times table", "slip-on", "stock", "mega man 10", "hearts", "moon.", "city", "æon mall", "fly"}
 
 # Allowed, but the game won't bring them up itself.
 BLUSH = re.compile(r"testic|\bbreasts?\b|\bbum crack|pubic|prostitut|stripper|\burine|condom|\bbong\b|\bnaked$|naked in|\bdrug dealer|hitman$|^weed$|^poo\b")
+HARMLESS = {"maine coon", "dick dastardly", "the dick van dyke show", "spotted dick"}
 rude = {w.lower() for w in json.loads((MODS / "naughty-words" / "en.json").read_text())}
 wordnet = WordNet(MODS / "wordnet-db" / "dict")
 english = {n for names, _ in wordnet.sets.values() for n in names if n.islower()} | set(json.loads((MODS / "an-array-of-english-words" / "index.json").read_text()))
@@ -325,13 +379,19 @@ for cid, prompt, _ in source:
         known = owner.get(key(names[0]))
         if known is None:                     # sharing a nickname isn't enough: a tablet is an iPad and a painkiller
             known = next((i for i in (owner.get(key(n)) for n in names[1:]) if i is not None and (items[i][0][0] in names or cid not in NUMBERS_OK and alike(items[i][0][0], names[0]))), None)
+        if known is None and cid in EXTRA:
+            short = " ".join(re.sub(EXTRA[cid], " ", names[0]).split())
+            if len(short) > 2 and short != names[0]: known = owner.get(re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", short)))
+        if known is None and cid in PLAIN_NAMES and " " in names[0]:
+            known = owner.get(re.sub(r"[^a-z0-9]", "", names[0].split(" ")[0]))
+            if known is not None and (known >= head or " " in items[known][0][0]): known = None
         if known is None and sense(names[0]) in senses and names[0] not in APART:
             known = senses[sense(names[0])]
             merged.append(f"{cid}: {names[0]} > {items[known][0][0]}")
         if known is None:
             add(names, links)
         else:                                 # another name for something we have
-            if known >= head: items[known] = max(items[known], [items[known][0], links], key=lambda e: fame(e[0][0], e[1]))
+            if known >= head: items[known] = max(items[known], [items[known][0], links], key=lambda e: fame(e[0][0], e[1], cid))
             for n in names:
                 if key(n) in owner: continue
                 items[known][0].append(n)
@@ -341,12 +401,13 @@ for cid, prompt, _ in source:
     for i, n in enumerate(common.get(cid, [])):
         if key(n) in owner: place.setdefault(owner[key(n)], i)
         else: print("not found:", cid, n)
-    extra = [items[i] for i in sorted(range(head, len(items)), key=lambda i: (place.get(i, len(items)), -fame(items[i][0][0], items[i][1]), items[i][0][0]))]
+    extra = [items[i] for i in sorted(range(head, len(items)), key=lambda i: (place.get(i, len(items)), -fame(items[i][0][0], items[i][1], cid), items[i][0][0]))]
     for i, near in sorted(misspelt(items[:head] + extra), reverse=True):
         slips.append(f"{cid}: {extra.pop(i - head)[0][0]} > {(items[:head] + extra)[near][0][0]}")
     names = [e[0] for e in items[:head] + extra]
     hidden = [i for i, n in enumerate(names) if n[0] in rude or rude & set(n[0].split()) or BLUSH.search(n[0])]
-    if cid in PROPER: names = [[title(n) for n in e] for e in names]
+    hidden = [i for i in hidden if names[i][0] not in HARMLESS]
+    if cid in PROPER: names = [[title(n, cid) for n in e] for e in names]
     cats.append(dict(id=cid, group=group_of[cid], prompt=prompt, head=head, hidden=hidden, answers=["=".join(e) for e in names]))
     print(f"{cid:12} ranked {head:4}  added {len(extra):5}  {', '.join(e[0] for e in names[head:head + 4])} ... {', '.join(e[0] for e in names[-3:])}")
 

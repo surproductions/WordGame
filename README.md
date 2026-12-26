@@ -46,7 +46,7 @@ Real answers live in Supabase (`supabase/migrations`, client in `js/live.js`):
 - Nothing is recorded from localhost. If the database is unreachable, the game uses its estimates.
 - Player IDs are made in the browser, so a determined cheat can still skew counts within the rate limit.
 
-The 54 topics hold about 91,000 answers between them, and word prompts accept about 278,000 words. To refresh the Wikidata lists, run `scripts/fetch_wikidata.py`.
+The 90 topics hold about 158,000 answers between them, and word prompts accept about 278,000 words. To refresh the Wikidata lists, run `scripts/fetch_wikidata.py`.
 
 ### Rejected answers
 
@@ -58,7 +58,7 @@ select * from private.wanted limit 100;
 
 Add the good ones to `data/source/extra.txt` (or `categories.txt` for common ones) and rebuild.
 
-To add a prompt, add a line to `data/source/categories.txt` (most popular answer first), put its id in `GROUPS` in `scripts/build_data.py`, and run that script. Its header lists the setup.
+To add a prompt, add a line to `data/source/categories.txt` (most popular answer first), put its id in `GROUPS` in `scripts/build_data.py`, and run that script. Its header lists the setup. Add new prompts at the end of the file, list their ids in a new migration, and set a new start date next to `MORE_FROM` in `js/engine.js`, so that dailies people have already played keep their prompts.
 
 ## Code
 

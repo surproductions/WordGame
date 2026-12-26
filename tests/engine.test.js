@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import * as E from '../js/engine.js';
 
 const read = (f) => readFileSync(new URL('../data/' + f, import.meta.url), 'utf8');
@@ -111,7 +111,7 @@ test('real answers take over from the estimate', () => {
   assert.deepEqual([...moved.hidden].map((r) => moved.name(r)).sort(), [...body.hidden].map((r) => body.name(r)).sort());
 });
 test('the database knows every topic', () => {
-  const sql = readFileSync(new URL('../supabase/migrations/20261224000000_answers.sql', import.meta.url), 'utf8');
+  const dir = new URL('../supabase/migrations/', import.meta.url), sql = readdirSync(dir).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('');
   for (const t of [...lib.topics, ...lib.rules.map((_, i) => lib.word(i))]) assert.ok(sql.includes(`('${t.id}')`), t.id);
 });
 test('levels run from Flock Favourite to Golden Fleece', () => {
@@ -150,4 +150,21 @@ test('close calls go to the likelier word', () => {
   for (const [id, typed, meant] of [['africa', 'malwi', 'Malawi'], ['wild', 'beavr', 'beaver'], ['city', 'akansas', 'Arkansas'], ['veg', 'brocoli', 'broccoli'], ['breakfast', 'arepa', 'arepa']])
     assert.equal(topic(id).match(typed)?.name, meant);
   assert.equal(topic('bird').match('peasant'), null);
+});
+test('adding prompts leaves the dailies already played alone', () => {
+  const ids = (d) => lib.daily(d).map((t) => t.id).join(' ');
+  assert.equal(ids(1), 'breakfast vehicle w:art clothes flower w:^.{4}y$ disney');
+  assert.equal(ids(24), 'shape round w:o$ fear superhero w:tion$ breakfast');
+  assert.equal(ids(26), 'kitchen beach w:^v drink candy w:ful$ pocket');
+  assert.ok(new Set(Array.from({ length: 18 }, (_, i) => lib.daily(36 + i)).flat().map((t) => t.id)).size > 120, 'every prompt gets its turn');
+});
+test('every pack has enough prompts for two games without a repeat', () => {
+  for (const g of lib.groups) assert.ok((g === 'Words' ? lib.rules : lib.topics.filter((t) => t.group === g)).length >= 14, g);
+});
+test('the same place or dish under a longer name is one answer', () => {
+  for (const [id, a, b] of [['river', 'River Thames', 'thames'], ['river', 'Amazon River', 'amazon'], ['soup', 'chicken soup', 'chicken'], ['soup', 'cream of tomato soup', 'tomato'], ['cat', 'Persian cat', 'persian'], ['language', 'Mandarin Chinese', 'chinese'],
+    ['fastfood', 'maccies', "McDonald's"], ['film', 'et', 'E.T.'], ['band', 'acdc', 'AC/DC'], ['hobby', 'soccer', 'football'], ['island', 'Isle of Skye', 'skye']]) {
+    assert.ok(said(id, a), `${id}: ${a}`); assert.equal(said(id, a), said(id, b), `${id}: ${a}`);
+  }
+  for (const [id, no] of [['flying', 'penguin'], ['fish', 'whale'], ['asia', 'France'], ['pasta', 'rice']]) assert.equal(said(id, no), null, `${id}: ${no}`);
 });
